@@ -193,14 +193,18 @@ function useBoxSize(ref) {
   React.useEffect(() => {
     const el = ref && ref.current;
     if (!el) return;
-    const m = () => setSz({ w: el.clientWidth, h: el.clientHeight });
+    const m = () => setSz((p) => { const w = el.clientWidth, h = el.clientHeight; return p && p.w === w && p.h === h ? p : { w, h }; });
     m();
-    // height is 0 until the JPEG decodes (width:100%/height:auto), so watch the
-    // element rather than measuring once
+    // height is 0 until the JPEG decodes (width:100%/height:auto) and the box is
+    // 0 while a sheet is still opening, so watch the element — and re-measure on
+    // a couple of beats besides, because a hidden or background tab never
+    // delivers ResizeObserver callbacks at all
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(m) : null;
-    if (ro) ro.observe(el); else window.addEventListener("resize", m);
+    if (ro) ro.observe(el);
+    window.addEventListener("resize", m);
     el.addEventListener && el.addEventListener("load", m);
-    return () => { if (ro) ro.disconnect(); else window.removeEventListener("resize", m); if (el.removeEventListener) el.removeEventListener("load", m); };
+    const t = [setTimeout(m, 120), setTimeout(m, 450), setTimeout(m, 1200)];
+    return () => { if (ro) ro.disconnect(); window.removeEventListener("resize", m); if (el.removeEventListener) el.removeEventListener("load", m); t.forEach(clearTimeout); };
   }, [ref]);
   return sz;
 }
