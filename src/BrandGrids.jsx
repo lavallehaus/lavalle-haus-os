@@ -178,7 +178,7 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
   const sisFocus = (acct === "lavallesisters" && !!sisSel) || (acct === "thefoldlabel" && sisEdit);
   // The Fold picks its grid with the 1-21 / 22-42 buttons; Sisters picks it from
   // the Drive archive entry.
-  const sisGridNum = acct === "thefoldlabel" ? foldSel : (() => { const g = sisGrids.archive.find((a) => a.fileId === sisSel); return g && g.name.startsWith("2") ? "2" : "1"; })();
+  const sisGridNum = acct === "thefoldlabel" ? foldSel : (() => { const g = sisGrids.archive.find((a) => a.fileId === sisSel); return g ? (g.grid ? String(g.grid) : (g.name || "").startsWith("2") ? "2" : "1") : "1"; })();
   // Drafts are per board AND per grid — a shared key let the Fold's unsaved
   // arrangement surface on Sisters and vice versa.
   const draftKeyBG = "lh_sisdraft_" + acct + "_" + sisGridNum;
@@ -346,7 +346,7 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
         setTimeout(() => setSisMsg((m) => (m && m.t === "ok" ? null : m)), 4000);
         if (acct === "lavallesisters") {
           const l = await (await fetch("/api/data?op=sisters_grid_list")).json();
-          if (l && l.archive) { setSisGrids({ pregrid: null, archive: l.archive }); const hit = l.archive.find((a) => a.name.startsWith(sisGridNum)); if (hit) setSisSel(hit.fileId); }
+          if (l && l.archive) { setSisGrids({ pregrid: null, archive: l.archive }); const hit = l.archive.find((a) => String(a.grid || "") === String(sisGridNum)) || l.archive.find((a) => (a.name || "").startsWith(sisGridNum)); if (hit) setSisSel(hit.fileId); }
         }
       } else {
         setSisMsg({ t: "err", m: "NOT SAVED — " + ((d && d.error) || "the server said " + r.status) + " Your arrangement is still on screen; press Save arrangement again once it's resolved." });
@@ -956,7 +956,8 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
           <span style={{ fontFamily: sans, fontSize: 9, letterSpacing: 2, textTransform: "uppercase", color: c.sub }}>Grids</span>
           <select value={sisSel} onChange={(e) => setSisSel(e.target.value)}
             style={{ border: `1px solid ${c.line}`, background: "transparent", color: c.ink, borderRadius: 1, padding: "6px 10px", fontFamily: sans, fontSize: 10, letterSpacing: 1 }}>
-            {sisGrids.archive.map((g) => <option key={g.fileId} value={g.fileId}>{g.name.replace(/\s*\(.*?\)\s*$/, "").slice(0, 44)}</option>)}
+            {/* her rule Nov 28 2026: the month it posts in, not "1 — Current grid" */}
+            {sisGrids.archive.map((g) => <option key={g.fileId} value={g.fileId}>{(g.label || g.name || "").replace(/\s*\(.*?\)\s*$/, "").slice(0, 44)}</option>)}
           </select>
         </div>
       )}

@@ -6541,10 +6541,54 @@ export default async function handler(req, res) {
         }
       }
     } catch (eL2) {}
-    // Exactly the two named grids, "1 — …" first — the live render duplicates
-    // grid 1 and only confused the dropdown, so it is not listed.
+    // HER RULE (Nov 28 2026): this dropdown is the grids she is WORKING on, not
+    // the archive — it had filled up with fourteen finished cycle snapshots. Only
+    // the two named grids are listed, de-duplicated (two files are called
+    // "1 — Current grid"), and each reads as the month it posts in, "November" /
+    // "December", instead of "1 — Current grid" / "2 — Next grid". The snapshots
+    // stay in Drive untouched; they are the backups.
     out2.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-    res.json({ pregrid: null, archive: out2 });
+    const namedGL = {};
+    for (const f of out2) {
+      const mG = /^([12])\s*[—–-]/.exec((f.name || "").trim());
+      if (!mG) continue;
+      const g = mG[1];
+      if (!namedGL[g] || (f.created || "") > (namedGL[g].created || "")) namedGL[g] = { ...f, grid: g };
+    }
+    // Which month does each grid post in? The Schedule column says so; failing
+    // that, the month named in the posts themselves. Grid 2 is the next cycle,
+    // whose "Schedule 1-21 · December" posts ride slots 22-42 internally.
+    const MO_GL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const monthGL = {};
+    try {
+      const rawGL = await kvGet("lavalle_data");
+      const blobGL = Array.isArray(rawGL) ? rawGL[0] : rawGL;
+      const bdGL = blobGL && blobGL.boards && blobGL.boards["lavalle-sisters"];
+      for (const l of (bdGL && bdGL.lists) || []) {
+        const nmL = (l.name || "").trim();
+        if (!/^schedule\b/i.test(nmL)) continue;
+        const cs = ((bdGL && bdGL.cards) || []).filter((cd) => !cd._deleted && cd.listId === l.id && /^post\s*\d+/i.test(cd.name || ""));
+        if (!cs.length) continue;
+        const shifted = /^schedule\s*1\s*[-–]\s*21\b\s*\S/i.test(nmL); // "Schedule 1-21 · December" = the next cycle
+        const firstN = Number((/^post\s*(\d+)/i.exec(cs[0].name || "") || [])[1] || 1);
+        const g = shifted || firstN > 21 ? "2" : "1";
+        let mo = String(l.month || "").trim();
+        if (mo) mo = mo.charAt(0).toUpperCase() + mo.slice(1).toLowerCase();
+        if (!MO_GL.includes(mo)) {
+          const tally = {};
+          for (const cd of cs) {
+            const mD = /^post\s*\d+\s+(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s+([A-Za-z]+)/i.exec(cd.name || "");
+            if (!mD) continue;
+            const k = mD[1].charAt(0).toUpperCase() + mD[1].slice(1).toLowerCase();
+            if (MO_GL.includes(k)) tally[k] = (tally[k] || 0) + 1;
+          }
+          mo = Object.keys(tally).sort((x, y) => tally[y] - tally[x])[0] || "";
+        }
+        if (mo && !monthGL[g]) monthGL[g] = mo;
+      }
+    } catch (eML) {}
+    const archiveGL = ["1", "2"].filter((g) => namedGL[g]).map((g) => ({ ...namedGL[g], label: monthGL[g] || (g === "1" ? "Current grid" : "Next grid") }));
+    res.json({ pregrid: null, archive: archiveGL.length ? archiveGL : out2 });
     return;
   }
   // ── Lavalle Sisters cycle automation ─────────────────────────────────────
