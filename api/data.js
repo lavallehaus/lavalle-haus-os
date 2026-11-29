@@ -5983,7 +5983,7 @@ export default async function handler(req, res) {
     // the first post not yet checked off decides the window, so the moment a
     // window's posts are all done the cover advances to the next set.
     let postN = 0;
-    const doneP = new Set(), presentP = new Set(), dateP = {};
+    const doneP = new Set(), presentP = new Set(), dateP = {}, cardOf = {};
     try {
       const rawP = await kvGet("lavalle_data"); const blobP = Array.isArray(rawP) ? rawP[0] : rawP;
       const bdP = blobP && blobP.boards && blobP.boards[SBOARD.key];
@@ -6002,6 +6002,7 @@ export default async function handler(req, res) {
         if (!n) continue;
         if (/^schedule\s*1\s*[-–]\s*21\b\s*\S/i.test((listName[c.listId] || "").trim()) && n <= 21) { n += 21; shiftP.add(n); }
         presentP.add(n);
+        cardOf[n] = c.id; // which card made this tile — the grid card overlays tap targets with it
         const mD = /^post\s*\d+\s+(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s+([A-Za-z]+)\s+(\d+)/i.exec(c.name || "");
         if (mD && MO_W[mD[1].toLowerCase()] != null) {
           const mo = MO_W[mD[1].toLowerCase()];
@@ -6041,6 +6042,19 @@ export default async function handler(req, res) {
       }
       if (mw.length) { WINDOWS = mw.map((w) => [w.a, w.b]); winName = mw.map((w) => MO_NM[w.mo]); }
     }
+    // TAP A PHOTO, OPEN THAT POST (her ask Nov 28 2026). The window image is one
+    // flat JPEG, so the app has no way of knowing what it is looking at — ship
+    // the post map beside it. Same geometry render() composites with: a 1080-wide
+    // canvas, 360x480 tiles, an HDR-tall header strip, post 1 bottom-right. The
+    // map is built from the card scan, not from the image, so it is current even
+    // when the montage itself comes from cache and is never re-rendered.
+    const gridMap = (a, b) => {
+      const to = Math.min(b, all.length);
+      if (to < a) return null;
+      const posts = [];
+      for (let n0 = a; n0 <= to; n0++) posts.push({ d: dispOf(n0), c: cardOf[n0] || null });
+      return { from: dispOf(a), to: dispOf(to), rows: Math.ceil(posts.length / 3), hdr: HDR, tw: 360, th: 480, posts };
+    };
     const WIX = WINDOWS.map((_, i) => i);
     const coverHash = "w5" + createHash("sha256").update(JSON.stringify(all.map((t) => t.cover + t.tag))).digest("hex").slice(0, 12); // covers-only key, published for the strategy op
     const tilesHash = "w6" + createHash("sha256").update(JSON.stringify(all.map((t) => t.cover + t.tag)) + "|" + WINDOWS.map(([a, b], wi) => (winName ? winName[wi] + ":" : "") + a + "-" + b + ":" + rangeOf(a, b)).join(",") + "|d" + [...shiftP].sort((x, y) => x - y).join(".") + "|n" + (nextP == null ? "" : nextP)).digest("hex").slice(0, 12); // w6 = date strip above each window
@@ -6084,7 +6098,7 @@ export default async function handler(req, res) {
     if (missingW.length && process.env.PUBLISH_KEY) {
       try { const acK = new AbortController(); setTimeout(() => acK.abort(), 1200); await fetch(APP_ORIGIN + "/api/data?op=sisters_grid_card" + (SBOARD.qs || ""), { method: "POST", headers: { "x-publish-key": process.env.PUBLISH_KEY, "Content-Type": "application/json" }, body: "{}", signal: acK.signal }).catch(() => {}); } catch (eKk) {}
     }
-    const views = WINDOWS.map(([a, b], wi) => { const rng = rangeOf(a, b); return { label: (winName ? winName[wi] : "Grid " + dispOf(a) + "–" + dispOf(b)) + (rng ? " · " + rng : ""), month: winName ? winName[wi] : null, url: cacheW.views[wi] || null, slide: activeW.includes(wi) }; });
+    const views = WINDOWS.map(([a, b], wi) => { const rng = rangeOf(a, b); return { label: (winName ? winName[wi] : "Grid " + dispOf(a) + "–" + dispOf(b)) + (rng ? " · " + rng : ""), month: winName ? winName[wi] : null, url: cacheW.views[wi] || null, slide: activeW.includes(wi), grid: gridMap(a, b) }; });
     // The card updates on EVERY call that has the current window — even while
     // the other windows are still rendering — so it never shows a stale grid.
     if (views[cur].url) {
@@ -6121,9 +6135,10 @@ export default async function handler(req, res) {
             else { cG = { id: "c" + Math.random().toString(36).slice(2, 10), listId: listForG(v.month).id, labels: [], members: [], attachments: [], links: [], done: false, desc: "", name: nmG }; bdC.cards.push(cG); }
             const tgtG = listForG(v.month);
             if (cG.listId !== tgtG.id) { cG.listId = tgtG.id; cG._touched = Date.now(); changedM = true; }
-            const attG = [{ id: "a" + Math.random().toString(36).slice(2, 9), name: v.label, url: v.url, type: "image/jpeg" }];
-            const descG = "Auto-updating grid for " + v.month + " – Posts " + WINDOWS[wi][0] + "–" + WINDOWS[wi][1] + ", as the feed will read. Numbers = post order. White dot = Courtney's post.";
-            if ((cG.name || "").trim() !== nmG || cG.cover !== v.url || cG.desc !== descG || JSON.stringify((cG.attachments || []).map((x) => x.url)) !== JSON.stringify([v.url])) {
+            const attG = [{ id: "a" + Math.random().toString(36).slice(2, 9), name: v.label, url: v.url, type: "image/jpeg", grid: v.grid || null }];
+            const descG = "Auto-updating grid for " + v.month + " – Posts " + WINDOWS[wi][0] + "–" + WINDOWS[wi][1] + ", as the feed will read. Tap a photo to open that post. Numbers = post order. White dot = Courtney's post.";
+            const gridSameG = JSON.stringify((((cG.attachments || [])[0] || {}).grid) || null) === JSON.stringify(v.grid || null);
+            if ((cG.name || "").trim() !== nmG || cG.cover !== v.url || cG.desc !== descG || !gridSameG || JSON.stringify((cG.attachments || []).map((x) => x.url)) !== JSON.stringify([v.url])) {
               cG.name = nmG; cG.cover = v.url; cG.attachments = attG; cG.desc = descG;
               cG._touched = Date.now(); changedM = true;
             }
@@ -6136,8 +6151,9 @@ export default async function handler(req, res) {
           const activeLabels = activeW.map((wi) => WINDOWS[wi][0] + "–" + WINDOWS[wi][1]).join(", ");
           // a proposal month's windows stay OFF this card (Oct 21 2026 — they
           // live on that month's own Grid and Contributions card until promotion)
-          const atts = views.filter((v, wi) => v.url && v.slide && !(() => { const [a0, b0] = WINDOWS[wi]; for (let s0 = a0; s0 <= b0; s0++) if (shiftP.has(s0)) return true; return false; })()).map((v) => ({ id: "a" + Math.random().toString(36).slice(2, 9), name: v.label, url: v.url, type: "image/jpeg" }));
-          const changedC = card.name !== wantName || card.cover !== views[cur].url || JSON.stringify((card.attachments || []).map((x) => x.url)) !== JSON.stringify(atts.map((x) => x.url));
+          const atts = views.filter((v, wi) => v.url && v.slide && !(() => { const [a0, b0] = WINDOWS[wi]; for (let s0 = a0; s0 <= b0; s0++) if (shiftP.has(s0)) return true; return false; })()).map((v) => ({ id: "a" + Math.random().toString(36).slice(2, 9), name: v.label, url: v.url, type: "image/jpeg", grid: v.grid || null }));
+          const changedC = card.name !== wantName || card.cover !== views[cur].url || JSON.stringify((card.attachments || []).map((x) => x.url)) !== JSON.stringify(atts.map((x) => x.url))
+            || JSON.stringify((card.attachments || []).map((x) => x.grid || null)) !== JSON.stringify(atts.map((x) => x.grid || null)); // a renamed/renumbered post changes the tap map without changing the image
           if (changedC) {
             card.name = wantName;
             card.cover = views[cur].url;
@@ -6157,24 +6173,28 @@ export default async function handler(req, res) {
           // attachments were written once and then never tracked a re-render,
           // so a changed cover showed on the card but not in the month grid.
           // Remap EVERY grid card's attachments by window range.
-          const urlByRange = {};
-          views.forEach((v, wi) => { if (v.url) urlByRange[WINDOWS[wi][0] + "-" + WINDOWS[wi][1]] = v.url; });
+          const urlByRange = {}, gridByRange = {};
+          views.forEach((v, wi) => { if (v.url) { urlByRange[WINDOWS[wi][0] + "-" + WINDOWS[wi][1]] = v.url; gridByRange[WINDOWS[wi][0] + "-" + WINDOWS[wi][1]] = v.grid || null; } });
           let remapped = false;
           for (const lG of bdC.lists) {
             if (!/grid/i.test(lG.name || "")) continue;
             for (const cG of bdC.cards) {
               if (cG.listId !== lG.id || !/^grid\b/i.test(cG.name || "") || cG === card) continue;
               const beforeU = (cG.attachments || []).map((x) => x.url);
+              const beforeG = JSON.stringify((cG.attachments || []).map((x) => x.grid || null));
               cG.attachments = (cG.attachments || []).map((a) => {
                 const m = String(a.name || "").match(/(\d+)\s*[\u2013-]\s*(\d+)/);
                 const u = m && urlByRange[m[1] + "-" + m[2]];
-                return u && u !== a.url ? Object.assign({}, a, { url: u }) : a;
+                if (!u) return a;
+                const g = gridByRange[m[1] + "-" + m[2]] || null;
+                return u !== a.url || JSON.stringify(a.grid || null) !== JSON.stringify(g) ? Object.assign({}, a, { url: u, grid: g }) : a;
               });
               // a cover pointing at one of this card's own window images follows
               // that same window forward rather than going stale or dangling
               const ci = beforeU.indexOf(cG.cover);
               if (ci >= 0 && cG.attachments[ci] && cG.attachments[ci].url) cG.cover = cG.attachments[ci].url;
-              if (JSON.stringify((cG.attachments || []).map((x) => x.url)) !== JSON.stringify(beforeU)) { cG._touched = Date.now(); remapped = true; }
+              if (JSON.stringify((cG.attachments || []).map((x) => x.url)) !== JSON.stringify(beforeU)
+                || JSON.stringify((cG.attachments || []).map((x) => x.grid || null)) !== beforeG) { cG._touched = Date.now(); remapped = true; }
             }
           }
           if (changedC || remapped) {

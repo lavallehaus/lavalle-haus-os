@@ -180,10 +180,81 @@ function SaveImageButton({ url, filename, label, style }) {
   );
 }
 
+// ── Tap a photo in the grid, open that post ──────────────────────────────────
+// Her ask Nov 28 2026. A Grid and Contributions window is ONE flat JPEG the
+// server composites, so the app can't tell a photo from a photo — the renderer
+// now ships the post map beside it on the attachment (`grid`: a 1080-wide
+// canvas, 360x480 tiles, an `hdr`-tall header strip, post 1 bottom-RIGHT, and
+// the card id behind each tile). We lay invisible tap targets over the drawn
+// image from that same geometry, measured off the element so they stay
+// registered at any card width, in a sheet, or zoomed out.
+function useBoxSize(ref) {
+  const [sz, setSz] = React.useState(null);
+  React.useEffect(() => {
+    const el = ref && ref.current;
+    if (!el) return;
+    const m = () => setSz({ w: el.clientWidth, h: el.clientHeight });
+    m();
+    // height is 0 until the JPEG decodes (width:100%/height:auto), so watch the
+    // element rather than measuring once
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(m) : null;
+    if (ro) ro.observe(el); else window.addEventListener("resize", m);
+    el.addEventListener && el.addEventListener("load", m);
+    return () => { if (ro) ro.disconnect(); else window.removeEventListener("resize", m); if (el.removeEventListener) el.removeEventListener("load", m); };
+  }, [ref]);
+  return sz;
+}
+function GridTaps({ hostRef, map, fit = "contain", onOpen }) {
+  const sz = useBoxSize(hostRef);
+  const [hv, setHv] = React.useState(-1);
+  // a swipe across the window, or a long-press that picked the CARD up to move
+  // it, must not land as a tap on a post
+  const downRef = React.useRef(null);
+  const moved = (e) => { const d = downRef.current; downRef.current = null; return !!d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10; };
+  if (!onOpen || !map || !Array.isArray(map.posts) || !map.posts.length) return null;
+  if (!sz || sz.w < 40 || sz.h < 40) return null;
+  const tw = map.tw || 360, th = map.th || 480, hdr = map.hdr || 0;
+  const rows = map.rows || Math.ceil(map.posts.length / 3);
+  const NW = tw * 3, NH = rows * th + hdr;
+  // how the <img> actually fits its box, so a letterboxed or cropped grid still lines up
+  const s = fit === "cover" ? Math.max(sz.w / NW, sz.h / NH) : Math.min(sz.w / NW, sz.h / NH);
+  const ox = (sz.w - NW * s) / 2, oy = (sz.h - NH * s) / 2;
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }}>
+      {map.posts.map((p, i) => {
+        if (!p || !p.c) return null; // no card behind this tile — the tap falls through to the grid card
+        const col = 2 - (i % 3), rowFromTop = rows - 1 - Math.floor(i / 3);
+        return (
+          <button key={i} type="button" aria-label={"Open post " + (p.d != null ? p.d : i + 1)} title={"Open post " + (p.d != null ? p.d : i + 1)}
+            onMouseEnter={() => setHv(i)} onMouseLeave={() => setHv(-1)}
+            onPointerDown={(e) => { downRef.current = { x: e.clientX, y: e.clientY }; }}
+            onClick={(e) => { const drag = moved(e); e.stopPropagation(); e.preventDefault(); if (!drag) onOpen(p.c); }}
+            style={{ position: "absolute", left: ox + col * tw * s, top: oy + (hdr + rowFromTop * th) * s, width: tw * s, height: th * s,
+                     padding: 0, border: "none", borderRadius: 0, cursor: "pointer", pointerEvents: "auto", WebkitTapHighlightColor: "transparent",
+                     background: hv === i ? "rgba(26,26,26,0.16)" : "transparent",
+                     boxShadow: hv === i ? "inset 0 0 0 2px rgba(255,255,255,0.92)" : "none",
+                     transition: "background 130ms ease" }} />
+        );
+      })}
+    </div>
+  );
+}
+// A cover image that knows whether it is a grid — plain <img> unless the
+// attachment carried a post map, in which case its photos are links.
+function GridCover({ src, alt, grid, fit = "contain", onOpenPost, imgStyle }) {
+  const ref = React.useRef(null);
+  return (
+    <div style={{ position: "relative" }}>
+      <img ref={ref} src={src} alt={alt || ""} style={imgStyle} />
+      {grid && <GridTaps hostRef={ref} map={grid} fit={fit} onOpen={onOpenPost} />}
+    </div>
+  );
+}
+
 // Swipeable cover carousel — used when a card carries several image
 // attachments (the Sisters "Grid" card: 1–9, 1–21, 22–30, 31–42). Swipe or
 // drag sideways to move through them; tap still opens the card.
-function CoverCarousel({ images, alt, cover }) {
+function CoverCarousel({ images, alt, cover, onOpenPost }) {
   // open on the card's COVER page (the Grid card's current window), not page 1 —
   // a deck that resets to "Grid 1–9" on every load reads as "the cover reverted"
   const coverIdx = Math.max(0, images.findIndex((a) => cover && a.url === cover));
@@ -200,13 +271,17 @@ function CoverCarousel({ images, alt, cover }) {
   usePagePreload(images);
   const go = (d) => { setDir(d); setI((p) => (p + d + n) % n); };
   const arrow = { position: "absolute", top: "50%", transform: "translateY(-50%)", width: 28, height: 28, border: "1px solid rgba(143,134,118,0.5)", borderRadius: 14, background: "rgba(255,255,255,0.92)", color: "#1A1A1A", fontFamily: "Georgia, serif", fontSize: 17, lineHeight: "26px", cursor: "pointer", padding: 0, boxShadow: "0 1px 5px rgba(0,0,0,0.18)" };
+  // the frame takes the page's own shape once it loads, so the page fills it
+  // exactly and grid tap targets can be measured straight off the frame
+  const frameRef = React.useRef(null);
   return (
-    <div style={{ position: "relative", userSelect: "none", touchAction: "pan-y", aspectRatio: ar || "4/5", background: "#F2EFE9", overflow: "hidden" }}
+    <div ref={frameRef} style={{ position: "relative", userSelect: "none", touchAction: "pan-y", aspectRatio: ar || "4/5", background: "#F2EFE9", overflow: "hidden" }}
       onPointerDown={(e) => { startRef.current = { x: e.clientX, y: e.clientY }; }}
       onPointerUp={(e) => { const st = startRef.current; startRef.current = null; if (!st) return; const dx = e.clientX - st.x, dy = e.clientY - st.y; if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { e.stopPropagation(); e.preventDefault(); go(dx < 0 ? 1 : -1); } }}
       onClickCapture={(e) => { const st = startRef.current; if (st && Math.abs(e.clientX - st.x) > 40) { e.stopPropagation(); e.preventDefault(); } }}>
       <img src={images[i].url} alt="" aria-hidden onLoad={(e) => { const im = e.currentTarget; if (im.naturalWidth && im.naturalHeight) setAr(im.naturalWidth + " / " + im.naturalHeight); }} style={{ display: "none" }} />
       <PageTurn images={images} index={i} dir={dir} alt={alt} style={{ position: "absolute", inset: 0 }} />
+      {ar && onOpenPost && images[i] && images[i].grid && <GridTaps hostRef={frameRef} map={images[i].grid} fit="contain" onOpen={onOpenPost} />}
       <div style={{ position: "absolute", top: 8, left: 10, fontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif", fontSize: 8, letterSpacing: 1.6, textTransform: "uppercase", color: "#71716C", background: "rgba(255,255,255,0.75)", padding: "2px 6px", borderRadius: 1 }}>{images[i].name || ("" + (i + 1) + " / " + n)}</div>
       <button aria-label="previous" onClick={(e) => { e.stopPropagation(); go(-1); }} style={{ ...arrow, left: 6 }}>‹</button>
       <button aria-label="next" onClick={(e) => { e.stopPropagation(); go(1); }} style={{ ...arrow, right: 6 }}>›</button>
@@ -2069,7 +2144,18 @@ export default function Boards({ data, onSave, team = [], viewer = { name: "", e
                         onTouchEnd={() => { if (!touchDrag) clearTimeout(touchTimer.current); }}
                         style={{ ...(folderMode && opsFocus ? (/^(—|⚠|pre-orders|automations)/i.test((card.name || "").trim()) ? { width: "100%" } : { flex: "0 0 300px", minWidth: 300, position: "relative", overflow: "visible" }) : {}), flexShrink: 0, background: /^—[\s\S]*—$/.test((card.name || "").trim()) ? "#E7E2D7" : c.bg, border: `1px solid ${/^—[\s\S]*—$/.test((card.name || "").trim()) ? "#D6CFBF" : c.line}`, borderRadius: 8, cursor: "pointer", opacity: (dragCard === card.id || touchDrag === card.id) ? 0.4 : card.done ? 0.62 : 1, overflow: "hidden", boxShadow: "0 1px 2px rgba(26,26,26,0.06)", outline: dropHint === card.id ? "2px solid #A39B8B" : "none", outlineOffset: 2, WebkitUserSelect: "none", userSelect: "none", WebkitTouchCallout: "none" }}>
                         {statsHoverOk && statsFor === card.name && <StatsHover name={card.name} onClose={() => setStatsFor(null)} />}
-                        {(() => { const imgs = (card.attachments || []).filter((a) => a && a.url && /^image\//.test(a.type || "") ); const coverIsPage = !card.cover || imgs.some((a) => a.url === card.cover); if (imgs.length >= 2 && coverIsPage) return <CoverCarousel images={imgs} alt={card.name} cover={card.cover} />; if (card.cover && imgs.length >= 2) return <CoverPresent cover={card.cover} images={imgs} alt={card.name} />; return card.cover && <img src={card.cover} alt="" style={folderMode && opsFocus ? { display: "block", width: "100%", aspectRatio: "4 / 5", objectFit: "cover" } : { display: "block", width: "100%", height: "auto" }} />; })()}
+                        {(() => {
+                          const imgs = (card.attachments || []).filter((a) => a && a.url && /^image\//.test(a.type || "") );
+                          const coverIsPage = !card.cover || imgs.some((a) => a.url === card.cover);
+                          // a grid window's photos open their own post card, not this one
+                          const openPost = (id) => setEditCard({ boardKey: open, cardId: id });
+                          if (imgs.length >= 2 && coverIsPage) return <CoverCarousel images={imgs} alt={card.name} cover={card.cover} onOpenPost={openPost} />;
+                          if (card.cover && imgs.length >= 2) return <CoverPresent cover={card.cover} images={imgs} alt={card.name} />;
+                          if (!card.cover) return null;
+                          const wideT = folderMode && opsFocus;
+                          return <GridCover src={card.cover} grid={(imgs.find((a) => a.url === card.cover) || {}).grid || null} fit={wideT ? "cover" : "contain"} onOpenPost={openPost}
+                            imgStyle={wideT ? { display: "block", width: "100%", aspectRatio: "4 / 5", objectFit: "cover" } : { display: "block", width: "100%", height: "auto" }} />;
+                        })()}
                         {card.approved && <div style={{ position: "absolute", top: 6, right: 6, background: "#5a7a5a", color: "#fff", fontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif", fontSize: 8, letterSpacing: 1.5, textTransform: "uppercase", padding: "3px 7px", borderRadius: 2 }}>Caption OK</div>}  {/* the checkbox is "Approve caption + hashtags" — a bare "Approved" read as "the reel is ready" */}
                         <div style={{ padding: "9px 11px" }}>
                           {/* live unit counts on the card face (from the sync's ⟳ lines) */}
@@ -2327,6 +2413,7 @@ export default function Boards({ data, onSave, team = [], viewer = { name: "", e
           tagBank={bankOf(boards[editCard.boardKey])}
           onTagBank={(action) => tagBankAct(editCard.boardKey, action)}
           onClose={() => setEditCard(null)}
+          onOpenCard={(id) => setEditCard({ boardKey: editCard.boardKey, cardId: id })}
           onSave={saveCard}
           onPatch={patchCard}
           onDuplicate={editCard.isNew ? null : () => { duplicateCard(editCard.boardKey, editCard.cardId); setEditCard(null); }}
@@ -2626,7 +2713,8 @@ function HashtagPicker({ boardKey, desc, setDesc }) {
   );
 }
 
-function CardSheet({ card, boardKey, boardsIndex, isNew, memberPool, me, autoTag, tagBank, onTagBank, onClose, onSave, onPatch, onDelete, onComment, onDuplicate }) {
+function CardSheet({ card, boardKey, boardsIndex, isNew, memberPool, me, autoTag, tagBank, onTagBank, onClose, onSave, onPatch, onDelete, onComment, onDuplicate, onOpenCard }) {
+  const coverImgRef = React.useRef(null); // measured so a grid cover's tap targets line up
   // click the board (backdrop) or press ESC to leave the card — the × is not the only way out
   React.useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose && onClose(); };
@@ -3325,7 +3413,9 @@ function CardSheet({ card, boardKey, boardsIndex, isNew, memberPool, me, autoTag
         <div style={label}>Cover photo</div>
         {cover && (
           <div style={{ position: "relative", marginBottom: 6 }}>
-            <img src={cover} alt="" style={{ display: "block", width: "100%", height: "auto", maxHeight: 320, objectFit: "contain", background: c.bg, borderRadius: 1, border: `1px solid ${c.line}` }} />
+            <img ref={coverImgRef} src={cover} alt="" style={{ display: "block", width: "100%", height: "auto", maxHeight: 320, objectFit: "contain", background: c.bg, borderRadius: 1, border: `1px solid ${c.line}` }} />
+            {/* an opened grid card is still a grid: tap a photo for that post */}
+            {onOpenCard && <GridTaps hostRef={coverImgRef} map={(attachments.find((a) => a && typeof a === "object" && a.url === cover) || {}).grid || null} fit="contain" onOpen={onOpenCard} />}
             {/* the same ⤢ she knows from the board tiles, inside the opened card too */}
             <button aria-label="enlarge" title="Enlarge"
               onClick={() => { const att = (attachments || []).filter((a) => a && a.url && /^image\//.test(a.type || "")); const idx = att.findIndex((a) => a.url === cover); setPresentIdx(idx >= 0 ? idx : 0); setPresenting(true); }}
