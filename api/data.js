@@ -765,6 +765,36 @@ async function driveListFolder(folderId, token) {
   const d = await r.json();
   return (d.files || []).map((f) => ({ id: f.id, name: f.name, folder: (f.mimeType || "") === "application/vnd.google-apps.folder" }));
 }
+// HER RULE (Nov 29 2026): a snapshot never lands beside its older self.
+// Every writer here used to POST blindly, or trash-then-POST, so a rotation that
+// ran twice (Sep 7, Oct 12) left two files with the SAME name in the Grid Archive
+// and the folder slowly filled with pairs she had to clean out by hand. Write
+// through this instead: a file of that name in that folder is UPDATED IN PLACE,
+// so its id stays put and Drive keeps the old bytes as a REVISION rather than as
+// a second file. Pass prefix to match by name prefix ("1 —") instead of the
+// whole name, for the live grids she is free to rename; her name is then kept.
+// Any same-named strays already in the folder are trashed on the way past, so
+// the folder self-heals on the next write.
+async function drivePutByName(token, buf, name, folderId, mime, prefix) {
+  const mt = mime || "image/jpeg";
+  let hits = [];
+  try {
+    const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
+    const d = await (await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=createdTime&fields=files(id,name)&pageSize=400&supportsAllDrives=true&includeItemsFromAllDrives=true`, { headers: { Authorization: "Bearer " + token } })).json();
+    hits = (d.files || []).filter((f) => (prefix ? String(f.name || "").startsWith(prefix) : String(f.name || "") === name));
+  } catch (eL) { hits = []; }
+  if (hits.length) {
+    for (const extra of hits.slice(1)) {
+      try { await fetch("https://www.googleapis.com/drive/v3/files/" + extra.id + "?supportsAllDrives=true", { method: "PATCH", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ trashed: true }) }); } catch (eX) {}
+    }
+    const r = await fetch("https://www.googleapis.com/upload/drive/v3/files/" + hits[0].id + "?uploadType=media&supportsAllDrives=true&fields=id,name", { method: "PATCH", headers: { Authorization: "Bearer " + token, "Content-Type": mt }, body: buf });
+    if (r.ok) return await r.json();
+  }
+  const bd = "lhp" + buf.length.toString(36);
+  const meta = JSON.stringify({ name, parents: [folderId] });
+  const pre = `--${bd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${bd}\r\nContent-Type: ${mt}\r\n\r\n`;
+  return await (await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": `multipart/related; boundary=${bd}` }, body: Buffer.concat([Buffer.from(pre, "utf8"), buf, Buffer.from(`\r\n--${bd}--`, "utf8")]) })).json();
+}
 // Which Drive "Cover Photos" root each brand board pulls monthly covers from.
 // A board can override with board.coverPhotosFolder; this is the built-in default.
 const COVER_ROOTS = { "refillery-haus": "1oce4jwPbTB7x-_OSMzJhpvoXFVAaXVGL" };
@@ -6485,14 +6515,10 @@ export default async function handler(req, res) {
         const fT = await (await fetch("https://www.googleapis.com/drive/v3/files?q=" + qT + "&fields=files(id)", { headers: { Authorization: "Bearer " + gtT } })).json();
         const arcT = fT.files && fT.files[0] && fT.files[0].id;
         if (arcT) {
-          const kidsT = await (await fetch("https://www.googleapis.com/drive/v3/files?q=" + encodeURIComponent("'" + arcT + "' in parents and trashed=false") + "&fields=files(id,name)", { headers: { Authorization: "Bearer " + gtT } })).json();
-          const oldT = (kidsT.files || []).find((f) => (f.name || "").startsWith(g + " —"));
-          const nameT = oldT ? oldT.name : (g === "1" ? "1 — Current grid.jpg" : "2 — Next grid.jpg");
-          if (oldT) await fetch("https://www.googleapis.com/drive/v3/files/" + oldT.id, { method: "PATCH", headers: { Authorization: "Bearer " + gtT, "Content-Type": "application/json" }, body: JSON.stringify({ trashed: true }) });
-          const bdT2 = "lht" + bufT.length.toString(36);
-          const metaT = JSON.stringify({ name: nameT, parents: [arcT] });
-          const preT = `--${bdT2}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metaT}\r\n--${bdT2}\r\nContent-Type: image/jpeg\r\n\r\n`;
-          await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id", { method: "POST", headers: { Authorization: "Bearer " + gtT, "Content-Type": `multipart/related; boundary=${bdT2}` }, body: Buffer.concat([Buffer.from(preT, "utf8"), bufT, Buffer.from(`\r\n--${bdT2}--`, "utf8")]) });
+          // trash-then-POST used to be the shape here, which is how a second
+          // "1 — Current grid.jpg" appeared: two saves racing, or a trash that
+          // failed, and the folder kept both. One in-place write, her name kept.
+          await drivePutByName(gtT, bufT, g === "1" ? "1 — Current grid.jpg" : "2 — Next grid.jpg", arcT, "image/jpeg", g + " —");
         }
       }
     } catch (eDR) {}
@@ -6645,11 +6671,7 @@ export default async function handler(req, res) {
         ].join("\n")).join("\n");
         const bufB = Buffer.from("Backup written " + new Date().toISOString() + " — " + labelB + "\n\n" + txtB, "utf8");
         const nmB = labelB + " — captions & tags backup " + new Date().toISOString().slice(0, 10) + ".txt";
-        const bdyB = "lhbk" + bufB.length.toString(36);
-        const metaB = JSON.stringify({ name: nmB, parents: [folderB] });
-        const preB = `--${bdyB}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metaB}\r\n--${bdyB}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n`;
-        const upB = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name", { method: "POST", headers: { Authorization: "Bearer " + gtS, "Content-Type": `multipart/related; boundary=${bdyB}` }, body: Buffer.concat([Buffer.from(preB, "utf8"), bufB, Buffer.from(`\r\n--${bdyB}--`, "utf8")]) });
-        return (await upB.json()).id || null;
+        return (await drivePutByName(gtS, bufB, nmB, folderB, "text/plain; charset=UTF-8")).id || null;
       } catch (eB) { return null; }
     };
     // Her rule Oct 12 2026: a finished schedule column cleans up after itself.
@@ -6680,10 +6702,7 @@ export default async function handler(req, res) {
         cvD.quality(88);
         const bufD = await cvD.getBufferAsync(JimpD.MIME_JPEG);
         const nmD = "Cycle " + (lDone.name || "").replace(/^schedule\s*/i, "") + " ending " + new Date().toISOString().slice(0, 10) + " — grid.jpg";
-        const bdyD = "lhd" + bufD.length.toString(36);
-        const metaD = JSON.stringify({ name: nmD, parents: [arcD] });
-        const preD = `--${bdyD}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metaD}\r\n--${bdyD}\r\nContent-Type: image/jpeg\r\n\r\n`;
-        await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id", { method: "POST", headers: { Authorization: "Bearer " + gtS, "Content-Type": `multipart/related; boundary=${bdyD}` }, body: Buffer.concat([Buffer.from(preD, "utf8"), bufD, Buffer.from(`\r\n--${bdyD}--`, "utf8")]) });
+        await drivePutByName(gtS, bufD, nmD, arcD, "image/jpeg");
         const nowD = new Date().toISOString();
         const idsD = new Set(csD.map((c) => c.id));
         bdS.cards = bdS.cards.map((c) => (idsD.has(c.id) ? { ...c, _deleted: true, _removedAt: nowD } : c));
@@ -6714,12 +6733,9 @@ export default async function handler(req, res) {
         return im.cover(360, 480);
       } catch (eT) { return null; }
     };
-    const upS = async (buf, name, fid) => {
-      const bd9 = "lhs" + buf.length.toString(36);
-      const meta9 = JSON.stringify({ name, parents: [fid] });
-      const pre9 = `--${bd9}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta9}\r\n--${bd9}\r\nContent-Type: image/jpeg\r\n\r\n`;
-      return await (await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name", { method: "POST", headers: { Authorization: "Bearer " + gtS, "Content-Type": `multipart/related; boundary=${bd9}` }, body: Buffer.concat([Buffer.from(pre9, "utf8"), buf, Buffer.from(`\r\n--${bd9}--`, "utf8")]) })).json();
-    };
+    // the rotation re-ran on Sep 7 and Oct 12 and both runs kept their file,
+    // because the name is built from the cycle's end date and so always collides
+    const upS = async (buf, name, fid) => await drivePutByName(gtS, buf, name, fid, "image/jpeg");
     if (st.stage === "montage") {
       const Jimp = (await import("jimp")).default;
       // Drive archive folder: My Drive root / "Lavalle Sisters — Grid Archive"
