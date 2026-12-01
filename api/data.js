@@ -5974,6 +5974,13 @@ export default async function handler(req, res) {
     // 22-42 internally, but its posts ARE 1-21 \u2014 every number a person sees
     // (tile numerals, window headers, view labels) shows the post's own number.
     const shiftP = new Set();
+    // HER ASK (Dec 1 2026): a month window must read as whole rows of three, the
+    // way the feed does. December's own posts make ten, so the window reaches BACK
+    // over the last already-posted tiles until the count divides by three, and
+    // draws those borrowed ones washed out so it is obvious they are already up.
+    // Only crossed-off posts are ever borrowed, so an upcoming post is never
+    // pulled out of the month it belongs to.
+    const fadeP = new Set();
     // "post this next" marker (her ask Oct 25 2026): on boards with no Courtney
     // weave, the first post that is not crossed off wears the dot, so the grid
     // card always shows which one is up. Assigned once doneP/presentP are built.
@@ -5992,6 +5999,7 @@ export default async function handler(req, res) {
           const t = await getTile(slice[i].cover); if (!t) continue;
           await drawNum(t, dispOf(from + i));
           if (slice[i].tag === "C" || courtP.has(from + i) || nextP === from + i) { const cx = 360 - 26, cy = 26, rr = 9; t.scan(cx - rr - 4, cy - rr - 4, (rr + 4) * 2, (rr + 4) * 2, function (x2, y2, idx2) { const dd = (x2 - cx) * (x2 - cx) + (y2 - cy) * (y2 - cy); if (dd <= rr * rr) { this.bitmap.data[idx2] = 255; this.bitmap.data[idx2 + 1] = 255; this.bitmap.data[idx2 + 2] = 255; } else if (dd <= (rr + 2) * (rr + 2)) { this.bitmap.data[idx2] = 120; this.bitmap.data[idx2 + 1] = 114; this.bitmap.data[idx2 + 2] = 104; } }); }
+          if (fadeP.has(from + i)) t.opacity(0.32);
           cv.composite(t, (2 - (i % 3)) * 360, HDR + (rows - 1 - Math.floor(i / 3)) * 480);
         } catch (e1) {}
       }
@@ -6071,6 +6079,13 @@ export default async function handler(req, res) {
         if (run && run.mo === mo0 && run.b === n0 - 1) { run.b = n0; continue; }
         run = { mo: mo0, a: n0, b: n0 }; mw.push(run);
       }
+      for (const w of mw) {
+        while ((w.b - w.a + 1) % 3 !== 0) {
+          const pv = w.a - 1;
+          if (pv < 1 || !presentP.has(pv) || !doneP.has(pv) || !all[pv - 1] || !all[pv - 1].cover) break;
+          w.a = pv; fadeP.add(pv);
+        }
+      }
       if (mw.length) { WINDOWS = mw.map((w) => [w.a, w.b]); winName = mw.map((w) => MO_NM[w.mo]); }
     }
     // TAP A PHOTO, OPEN THAT POST (her ask Nov 28 2026). The window image is one
@@ -6088,7 +6103,7 @@ export default async function handler(req, res) {
     };
     const WIX = WINDOWS.map((_, i) => i);
     const coverHash = "w5" + createHash("sha256").update(JSON.stringify(all.map((t) => t.cover + t.tag))).digest("hex").slice(0, 12); // covers-only key, published for the strategy op
-    const tilesHash = "w6" + createHash("sha256").update(JSON.stringify(all.map((t) => t.cover + t.tag)) + "|" + WINDOWS.map(([a, b], wi) => (winName ? winName[wi] + ":" : "") + a + "-" + b + ":" + rangeOf(a, b)).join(",") + "|d" + [...shiftP].sort((x, y) => x - y).join(".") + "|n" + (nextP == null ? "" : nextP)).digest("hex").slice(0, 12); // w6 = date strip above each window
+    const tilesHash = "w6" + createHash("sha256").update(JSON.stringify(all.map((t) => t.cover + t.tag)) + "|" + WINDOWS.map(([a, b], wi) => (winName ? winName[wi] + ":" : "") + a + "-" + b + ":" + rangeOf(a, b)).join(",") + "|d" + [...shiftP].sort((x, y) => x - y).join(".") + "|n" + (nextP == null ? "" : nextP) + "|f" + [...fadeP].sort((x, y) => x - y).join(".")).digest("hex").slice(0, 12); // w6 = date strip above each window
     let cacheW = (await kvGet("sisters_grid_card_views" + SBOARD.kvSuffix)) || {};
     if (cacheW.hash !== tilesHash || (req.body || {}).force) cacheW = { hash: tilesHash, coverHash, views: {} };
     // HER RULE (Sep 28): a window whose posts are ALL crossed off leaves the
