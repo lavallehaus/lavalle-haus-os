@@ -5929,6 +5929,7 @@ export default async function handler(req, res) {
   // small white post numbers (1-42) top-left; all four windows attached as a
   // slideshow. Runs on the pinger; window = today's post number (start Aug 22).
   if (op === "sisters_grid_card" && req.method === "POST") {
+    try {
     const okKeyC = process.env.PUBLISH_KEY && req.headers["x-publish-key"] === process.env.PUBLISH_KEY;
     const authC = okKeyC ? null : await getAuthEarly(req);
     if (!okKeyC && !ownerRole(authC)) { res.status(403).json({ error: "Owner or key only." }); return; }
@@ -6240,6 +6241,13 @@ export default async function handler(req, res) {
     if (missingW.length) { res.json({ ok: true, partial: true, renderedWindow: rendered, next: missingW[0] }); return; }
     res.json({ ok: true, window: views[cur].label, postN, views });
     return;
+    } catch (eGC) {
+      // Until Dec 1 2026 this op threw straight out of the handler, so every
+      // failure arrived as a bare Vercel 500 with nothing to debug. Report it.
+      console.error("sisters_grid_card failed", eGC);
+      res.status(500).json({ error: "grid_card_failed", detail: String((eGC && eGC.stack) || eGC).slice(0, 400) });
+      return;
+    }
   }
   // ── Sisters grid tiles: her hand-rearrange editor ────────────────────────
   // KV holds each named grid's tile list (cover URL + K/C tag). GET returns it;
