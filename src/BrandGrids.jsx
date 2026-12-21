@@ -960,7 +960,7 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
           </>}
         </div>
       )}
-      {acct === "lavallesisters" && sisGrids.archive.length > 0 && (
+      {acct === "lavallesisters" && platform === "ig" && sisGrids.archive.length > 0 && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
           <span style={{ fontFamily: sans, fontSize: 9, letterSpacing: 2, textTransform: "uppercase", color: c.sub }}>Grids</span>
           <select value={sisSel} onChange={(e) => setSisSel(e.target.value)}
@@ -1151,7 +1151,7 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
 
       {!sisFocus && <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 10 }}>
         <div style={{ fontFamily: serif, fontStyle: "italic", fontSize: 12, color: c.sub }}>
-          {brand.handle}{acct === "lavallesisters" ? (tt ? " · TikTok" : " · Instagram") : ""} · {items.length} cover{items.length === 1 ? "" : "s"}{items.length > SLOTS ? ` · showing newest ${SLOTS}` : ""} · {1 + slotBaseBG} starts bottom-right
+          {brand.handle}{acct === "lavallesisters" ? (shop ? " · TikTok Shop" : tt ? " · TikTok" : " · Instagram") : ""} · {items.length} cover{items.length === 1 ? "" : "s"}{items.length > SLOTS ? ` · showing newest ${SLOTS}` : ""} · {1 + slotBaseBG} starts bottom-right
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           {/* Finalised grids get locked so a second founder can't nudge the
