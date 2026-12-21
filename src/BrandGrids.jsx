@@ -21,6 +21,11 @@ const BRANDS = [
 // even shares the name "The Fold", so boards are pinned by key).
 const GRID_BOARDS = { "lavalle-sisters": "lavallesisters", "refillery-haus": "refilleryhaus", "the-fold": "thefoldlabel" };
 
+// The TikTok Shop board runs its OWN 21-slot grid under Lavalle Sisters (her
+// ask Dec 21 2026): the shop's retouched FTC/B-roll reels, their own covers,
+// their own order — same layout as the Instagram and TikTok grids.
+const SHOP_BOARD = "tiktok-shop";
+
 const SLOTS = 21, COLS = 3, ROWS = 7;
 
 // Stable identity matters: this exact function is added on drag start and must
@@ -365,10 +370,11 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
     return () => { dead = true; };
   }, []);
   const tt = acct === "lavallesisters" && platform === "tt";
+  const shop = acct === "lavallesisters" && platform === "shop";
   const foldGrid2 = acct === "thefoldlabel" && foldSel === "2";
   const schedRxBG = foldGrid2 ? /^schedule\s*22\s*[-\u2013]\s*42$/i : /^schedule\s*1\s*[-\u2013]\s*21$/i;
   const slotBaseBG = foldGrid2 ? 21 : 0; // slot numbers read 22-42 on the second fold grid
-  const gk = tt ? "lavallesisters:tiktok" : foldGrid2 ? "thefoldlabel:2" : acct;
+  const gk = shop ? "lavallesisters:ttshop" : tt ? "lavallesisters:tiktok" : foldGrid2 ? "thefoldlabel:2" : acct;
   const [dragIdx, setDragIdx] = useState(null);
   const [overIdx, setOverIdx] = useState(null);
   const [pickIdx, setPickIdx] = useState(null); // tap-to-move still works as a fallback
@@ -392,7 +398,7 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
     const map = {};
     for (const [bk, board] of Object.entries(boards || {})) {
       if (bk.startsWith("_") || !board || !board.cards) continue;
-      if (GRID_BOARDS[bk] !== acct) continue;
+      if (shop ? bk !== SHOP_BOARD : GRID_BOARDS[bk] !== acct) continue;
       const schedLists = new Set((board.lists || []).filter((l) => schedRxBG.test((l.name || "").trim())).map((l) => l.id));
       let seq = 0;
       for (const card of board.cards) {
@@ -401,12 +407,12 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
         // and it's what pins the posted block — most cards are ticked off by
         // hand and never get a publish timestamp, so time alone can't order them.
         const n = parseInt(((card.name || "").match(/post\s*(\d+)/i) || [])[1], 10);
-        map[bk + ":" + card.id] = { key: bk + ":" + card.id, cover: (tt && card.tiktokCover) || card.cover, coverUrl: tt && card.tiktokCover ? "" : (card.coverUrl || ""), hasTT: !!card.tiktokCover, name: card.name || "", done: !!card.done, postedAt: (card.pub && card.pub.publishedAt) || null, seq: Number.isFinite(n) ? n : 1000 + seq, boardName: board.name || "" };
+        map[bk + ":" + card.id] = { key: bk + ":" + card.id, cover: shop ? card.cover : (tt && card.tiktokCover) || card.cover, coverUrl: !shop && tt && card.tiktokCover ? "" : (card.coverUrl || ""), hasTT: !!card.tiktokCover, name: card.name || "", done: !!card.done, postedAt: (card.pub && card.pub.publishedAt) || null, seq: Number.isFinite(n) ? n : 1000 + seq, boardName: board.name || "" };
         seq++;
       }
     }
     return map;
-  }, [boards, acct, tt, foldSel]);
+  }, [boards, acct, tt, shop, foldSel]);
 
   // Saved order merged with reality: dead refs drop out, new covers append
   // (append = next slot up — position 1 stays the earliest planned post).
@@ -470,7 +476,7 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
     // position 2 second, and so on. Cards outside the grid keep their spots.
     // Only the Instagram grid drives the board; the TikTok grid is view-only
     // ordering for TikTok itself.
-    if (locking && !tt && onSaveBoards && boards) {
+    if (locking && !tt && !shop && onSaveBoards && boards) {
       const bk = Object.keys(GRID_BOARDS).find((k) => GRID_BOARDS[k] === acct);
       const b = bk && boards[bk];
       if (b && b.cards) {
@@ -544,7 +550,7 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
   // Direct upload: photos become real cards on the brand board's Schedule 1-21
   // list (cards are what publish), cover stored in the media store.
   const uploadToGrid = (files) => {
-    const bk = Object.keys(GRID_BOARDS).find((k) => GRID_BOARDS[k] === acct);
+    const bk = shop ? SHOP_BOARD : Object.keys(GRID_BOARDS).find((k) => GRID_BOARDS[k] === acct);
     const b = bk && boards && boards[bk];
     if (!b) { setMsg("No board found for this account."); return; }
     const list = (b.lists || []).find((l) => schedRxBG.test((l.name || "").trim()));
@@ -925,7 +931,7 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
       </div>
       {acct === "lavallesisters" && !sisFocus && (
         <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-          {[["ig", "Instagram grid"], ["tt", "TikTok grid"]].map(([k, lab]) => (
+          {[["ig", "Instagram grid"], ["tt", "TikTok grid"], ["shop", "TT Shop grid"]].map(([k, lab]) => (
             <button key={k} onClick={() => { setPlatform(k); setMsg(null); setPickIdx(null); setEditKey(null); }}
               style={{ border: `1px solid ${platform === k ? c.taupe : c.line}`, background: platform === k ? c.taupe : "transparent", color: platform === k ? "#fff" : c.sub, borderRadius: 1, padding: "6px 12px", fontFamily: sans, fontSize: 9, letterSpacing: 2, textTransform: "uppercase", cursor: "pointer" }}>
               {lab}
