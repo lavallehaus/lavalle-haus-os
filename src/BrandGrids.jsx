@@ -180,7 +180,10 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
   const tileBoardBG = acct === "thefoldlabel" ? "the-fold" : null;
   const tileQS = tileBoardBG ? "&board=" + tileBoardBG : "";
   const tileBody = tileBoardBG ? { board: tileBoardBG } : {};
-  const sisFocus = (acct === "lavallesisters" && !!sisSel) || (acct === "thefoldlabel" && sisEdit);
+  // Instagram keeps her archive-grid editor. The TikTok and TT Shop tabs show
+  // the plain 21-slot brand grid, so they stay reachable (Dec 21 2026 — the
+  // archive auto-selects on load, which was hiding the platform tabs).
+  const sisFocus = (acct === "lavallesisters" && !!sisSel && platform === "ig") || (acct === "thefoldlabel" && sisEdit);
   // The Fold picks its grid with the 1-21 / 22-42 buttons; Sisters picks it from
   // the Drive archive entry.
   const sisGridNum = acct === "thefoldlabel" ? foldSel : (() => { const g = sisGrids.archive.find((a) => a.fileId === sisSel); return g ? (g.grid ? String(g.grid) : (g.name || "").startsWith("2") ? "2" : "1") : "1"; })();
@@ -209,10 +212,10 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
   // The grid IS the editable tiles — selecting a grid loads it straight into
   // the editor (her rule: no flat montage image to stare at, no extra mode).
   useEffect(() => {
-    if ((acct === "lavallesisters" && sisSel) || acct === "thefoldlabel") openSisEdit();
+    if ((acct === "lavallesisters" && sisSel && platform === "ig") || acct === "thefoldlabel") openSisEdit();
     else setSisEdit(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [acct, sisSel, foldSel]);
+  }, [acct, sisSel, foldSel, platform]);
   useEffect(() => { sisTilesRef.current = sisTiles; }, [sisTiles]);
   // Park every local change as a device-side draft (cleared on successful save)
   // so a reload can never eat unsaved grid work. Paused while a found draft is
@@ -929,7 +932,7 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
           </button>
         ))}
       </div>
-      {acct === "lavallesisters" && !sisFocus && (
+      {acct === "lavallesisters" && (
         <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
           {[["ig", "Instagram grid"], ["tt", "TikTok grid"], ["shop", "TT Shop grid"]].map(([k, lab]) => (
             <button key={k} onClick={() => { setPlatform(k); setMsg(null); setPickIdx(null); setEditKey(null); }}
