@@ -3911,7 +3911,10 @@ function CardSheet({ card, boardKey, boardsIndex, isNew, memberPool, me, autoTag
         {(() => {
           const statusPr = opsMode
             ? [{ n: "Live", c: "#DCE3DC" }, { n: "Approved", c: "#DCE3DC" }, { n: "Ready for review", c: "#E3DCCC" }, { n: "Pre-Order", c: "#D9CFC1" }, { n: "Ordered", c: "#D9CFC1" }, { n: "In Production", c: "#E9E6DF" }, { n: "Shipped", c: "#C6CCCF" }, { n: "Arrived", c: "#DCE3DC" }, { n: "Shopify", c: "#C6CCCF" }, { n: "Amazon", c: "#E9E6DF" }, { n: "On Hold", c: "#F3E6E3" }, { n: "Priority", c: "#1A1A1A" }]
-            : [{ n: "Approved", c: "#DCE3DC" }, { n: "Ready for review", c: "#E3DCCC" }, { n: "Live", c: "#DCE3DC" }];
+            // "Ready for caption" is her TT Shop handoff (Dec 21 2026): she drops the
+            // edited b-roll on the card and tags it, that is the signal to write the
+            // caption from the video + its hook, then switch the tag to Approved.
+            : [{ n: "Ready for caption", c: "#F3E6E3" }, { n: "Approved", c: "#DCE3DC" }, { n: "Ready for review", c: "#E3DCCC" }, { n: "Live", c: "#DCE3DC" }];
           const igPr = opsMode ? [] : [{ n: "IG · Carousel", c: "#E9E6DF" }, { n: "IG · Reel · face to camera", c: "#E9E6DF" }, { n: "IG · Reel · b-roll", c: "#E9E6DF" }, { n: "IG · Static", c: "#E9E6DF" }]; // bare "IG · Reel" dropped (her ask Sep 7) — the two specific reel types + carousel/static cover it
           const ttPr = opsMode ? [] : [{ n: "TT · FTC", c: "#C6CCCF" }, { n: "TT · Reel", c: "#C6CCCF" }, { n: "TT · Carousel", c: "#C6CCCF" }]; // TT · B-roll retired (her rule Sep 7: a TT b-roll IS a reel)
           // "person assigned" = Courtney + any saved tag matching a roster name;
