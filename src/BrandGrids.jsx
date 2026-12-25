@@ -145,6 +145,7 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
   // Contributions card renders them — numbered windows, dots, date strips.
   // (Her rule Oct 5 2026; the old generated-months dropdown is retired.)
   const [foldSel, setFoldSel] = useState("1");
+  const [shopSel, setShopSel] = useState("1"); // TT Shop runs two 21-post grids too
   const [zoomW, setZoomW] = useState(468); // her ask Oct 5: zoom the grid out to whole-view or in close, same 1-21/22-42 structure
   // Lavalle Sisters pre-grid + cycle archive (Courtney's hand-off view).
   const [sisGrids, setSisGrids] = useState({ pregrid: null, archive: [] });
@@ -375,9 +376,11 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
   const tt = acct === "lavallesisters" && platform === "tt";
   const shop = acct === "lavallesisters" && platform === "shop";
   const foldGrid2 = acct === "thefoldlabel" && foldSel === "2";
-  const schedRxBG = foldGrid2 ? /^schedule\s*22\s*[-\u2013]\s*42$/i : /^schedule\s*1\s*[-\u2013]\s*21$/i;
-  const slotBaseBG = foldGrid2 ? 21 : 0; // slot numbers read 22-42 on the second fold grid
-  const gk = shop ? "lavallesisters:ttshop" : tt ? "lavallesisters:tiktok" : foldGrid2 ? "thefoldlabel:2" : acct;
+  const shopGrid2 = shop && shopSel === "2";
+  const grid2BG = foldGrid2 || shopGrid2;
+  const schedRxBG = grid2BG ? /^schedule\s*22\s*[-\u2013]\s*42$/i : /^schedule\s*1\s*[-\u2013]\s*21$/i;
+  const slotBaseBG = grid2BG ? 21 : 0; // slot numbers read 22-42 on a second grid
+  const gk = shop ? (shopGrid2 ? "lavallesisters:ttshop2" : "lavallesisters:ttshop") : tt ? "lavallesisters:tiktok" : foldGrid2 ? "thefoldlabel:2" : acct;
   const [dragIdx, setDragIdx] = useState(null);
   const [overIdx, setOverIdx] = useState(null);
   const [pickIdx, setPickIdx] = useState(null); // tap-to-move still works as a fallback
@@ -415,7 +418,7 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
       }
     }
     return map;
-  }, [boards, acct, tt, shop, foldSel]);
+  }, [boards, acct, tt, shop, foldSel, shopSel]);
 
   // Saved order merged with reality: dead refs drop out, new covers append
   // (append = next slot up — position 1 stays the earliest planned post).
@@ -939,6 +942,15 @@ export default function BrandGrids({ boards, data, onSave, onSaveBoards, allowed
               style={{ border: `1px solid ${platform === k ? c.taupe : c.line}`, background: platform === k ? c.taupe : "transparent", color: platform === k ? "#fff" : c.sub, borderRadius: 1, padding: "6px 12px", fontFamily: sans, fontSize: 9, letterSpacing: 2, textTransform: "uppercase", cursor: "pointer" }}>
               {lab}
             </button>
+          ))}
+        </div>
+      )}
+      {shop && (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
+          <span style={{ fontFamily: sans, fontSize: 9, letterSpacing: 2, textTransform: "uppercase", color: c.sub }}>Grids</span>
+          {[["1", "Grid 1\u201321"], ["2", "Grid 22\u201342"]].map(([k, lb]) => (
+            <button key={k} onClick={() => { setShopSel(k); setMsg(null); setPickIdx(null); setEditKey(null); }}
+              style={{ border: `1px solid ${c.line}`, background: shopSel === k ? c.ink : "transparent", color: shopSel === k ? "#FFFFFF" : c.sub, borderRadius: 1, padding: "7px 14px", fontFamily: sans, fontSize: 9, letterSpacing: 2, textTransform: "uppercase", cursor: "pointer" }}>{lb}</button>
           ))}
         </div>
       )}
