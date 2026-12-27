@@ -1200,6 +1200,10 @@ export default function Boards({ data, onSave, team = [], viewer = { name: "", e
   const _openBoard = open && boards ? boards[open] : null;
   const board = _openBoard && canSee(_openBoard) ? _openBoard : null;
   const folderMode = open === "rh-operations";
+  // A column can ship collapsed (list.collapsed) — the archive gives "Posted"
+  // that flag so a finished grid's 21 cards stay reachable without filling the
+  // board. colOpen overrides per session: undefined = follow the flag.
+  const [colOpen, setColOpen] = useState({});
   // Month sub-tabs (her ask Oct 20 2026, "like a google sheet"): lists may
   // carry a `month` name; when any do, a Sheets-style tab strip pins to the
   // bottom and the columns filter to the active month. Untagged lists are
@@ -1480,6 +1484,20 @@ export default function Boards({ data, onSave, team = [], viewer = { name: "", e
     const nowDone = !card.done;
     patchBoard(bk, { cards: boards[bk].cards.map((x) => (x.id === cardId ? { ...x, done: nowDone, comments: [...(x.comments || []), sysComment(nowDone ? "marked done" : "reopened")] } : x)) });
     if ((card.members || []).length) notify(card, nowDone ? "marked done — posted" : "reopened");
+    // Last post of a 21-grid: back the grid up to Drive and move its cards to
+    // "Posted". The server does the work and refuses unless Drive took a copy.
+    if (nowDone) {
+      const lst = (boards[bk].lists || []).find((l) => l.id === card.listId);
+      if (lst && /^schedule\s*\d+\s*[-\u2013]\s*\d+$/i.test(String(lst.name || ""))) {
+        const rest = boards[bk].cards.filter((x) => x.listId === card.listId && x.id !== cardId && !x._deleted);
+        if (rest.length && rest.every((x) => x.done)) {
+          setTimeout(() => {
+            fetch("/api/data?op=grid_archive", { method: "POST", headers: { "Content-Type": "application/json", "x-app-token": localStorage.getItem("lh_token") || "" }, body: JSON.stringify({ board: bk, listId: lst.id }) })
+              .then((r) => r.json()).then((d) => { if (d && d.archived) window.location.reload(); }).catch(() => {});
+          }, 1500); // let the blob save land first
+        }
+      }
+    }
   };
 
   const addComment = (bk, cardId, text) => {
@@ -2060,6 +2078,17 @@ export default function Boards({ data, onSave, team = [], viewer = { name: "", e
                   cards = [...cards.slice(0, at), dragged, ...cards.slice(at)];
                 }
               }
+              const isColl = colOpen[l.id] === undefined ? !!l.collapsed : !colOpen[l.id];
+              if (isColl) return (
+                <div key={l.id} onClick={() => setColOpen((p) => ({ ...p, [l.id]: true }))}
+                  title={`${l.name} — ${cards.length} card${cards.length === 1 ? "" : "s"} (click to open)`}
+                  style={{ flex: "0 0 46px", scrollSnapAlign: narrowB ? "center" : "start", background: "rgba(250,249,247,0.94)", border: `1px solid ${c.line}`, borderRadius: 2, padding: "12px 0 10px", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontFamily: sans, fontSize: 11, color: c.sub }}>▸</span>
+                  <div style={{ writingMode: "vertical-rl", fontFamily: sans, fontSize: 12, fontWeight: 500, color: c.ink, letterSpacing: 0.5 }}>
+                    {l.name} <span style={{ color: c.sub, fontSize: 11 }}>{cards.length}</span>
+                  </div>
+                </div>
+              );
               return (
                 <div key={l.id} data-dragcol={l.id}
                   onDragOver={(e) => { if (dragCard) { e.preventDefault(); setDropHint("list:" + l.id); } else if (dragList && dragList !== l.id) { e.preventDefault(); setDropHint("listmove:" + l.id); } }}
@@ -2086,6 +2115,10 @@ export default function Boards({ data, onSave, team = [], viewer = { name: "", e
                     onTouchEnd={() => { if (!touchDragList) clearTimeout(touchTimer.current); }}
                     title="Drag to reorder this list"
                     style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 6px 8px", position: "relative", cursor: "grab", WebkitUserSelect: "none", userSelect: "none", WebkitTouchCallout: "none" }}>
+                    {l.collapsed && (
+                      <span onClick={(e) => { e.stopPropagation(); setColOpen((p) => ({ ...p, [l.id]: false })); }}
+                        title="Collapse this column" style={{ fontFamily: sans, fontSize: 11, color: c.sub, cursor: "pointer" }}>▾</span>
+                    )}
                     <div style={{ flex: 1, fontFamily: sans, fontSize: 12.5, fontWeight: 500, color: c.ink }}>
                       {l.name} <span style={{ color: c.sub, fontSize: 11 }}>{cards.length}</span>
                       {(() => {

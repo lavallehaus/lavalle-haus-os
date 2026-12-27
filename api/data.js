@@ -795,6 +795,98 @@ async function drivePutByName(token, buf, name, folderId, mime, prefix) {
   const pre = `--${bd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${bd}\r\nContent-Type: ${mt}\r\n\r\n`;
   return await (await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": `multipart/related; boundary=${bd}` }, body: Buffer.concat([Buffer.from(pre, "utf8"), buf, Buffer.from(`\r\n--${bd}--`, "utf8")]) })).json();
 }
+// ── Completed-grid archive (Dec 26 2026) ─────────────────────────────────────
+// When every card in a "Schedule N-M" column is ticked, the grid is finished.
+// Her ask: back it up to Drive, then clear the board — but NOT by deleting the
+// cards, which hold the only record of what was actually published (caption,
+// hashtags, which cover went with which clip). So the cards MOVE to a "Posted"
+// column and the Drive copy is the backstop.
+//
+// DELETION IS OFF. Her plan is to let two grids go through this, confirm the
+// Drive archives are readable, and only then turn deletion on. When it is
+// turned on it must keep the two-grids-retained rule and must refuse to delete
+// unless that grid's archive folder is present with a full-length CSV.
+const GRID_ARCHIVE_DELETE = false;
+const GRID_ARCHIVE_ROOT = "1srMtXqkInJZdaSlJ_qnqRNg7TgqNURxP"; // TikTok Shop › December
+const GRID_ARCHIVE_KEEP_GRIDS = 2;
+
+async function driveEnsureFolder(token, name, parentId) {
+  const q = encodeURIComponent(`'${parentId}' in parents and trashed = false and mimeType = 'application/vnd.google-apps.folder' and name = '${String(name).replace(/'/g, "\\'")}'`);
+  try {
+    const d = await (await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&supportsAllDrives=true&includeItemsFromAllDrives=true`, { headers: { Authorization: "Bearer " + token } })).json();
+    if (d.files && d.files[0]) return d.files[0];
+  } catch (eF) {}
+  const r = await fetch("https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name", {
+    method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ name: String(name), mimeType: "application/vnd.google-apps.folder", parents: [parentId] }),
+  });
+  return await r.json();
+}
+
+function gridCsv(cards) {
+  const esc = (v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+  const linkOf = (c, want) => ((c.links || []).find((l) => String(l.n || "").toLowerCase().startsWith(want)) || {}).u || "";
+  const rows = [["Post", "Caption", "Hashtags", "Video link", "Cover link", "Labels", "Due", "Posted (ticked)"].map(esc).join(",")];
+  for (const c of cards) {
+    const desc = String(c.desc || "");
+    const cut = desc.lastIndexOf("\n\n");
+    const body = cut > -1 ? desc.slice(0, cut) : desc;
+    const tags = cut > -1 ? desc.slice(cut + 2) : String(c.tags || "");
+    rows.push([c.name, body, tags, linkOf(c, "video"), linkOf(c, "cover"),
+      (c.labels || []).map((l) => l.n).join(" / "), c.due || "",
+      c._touched ? new Date(c._touched).toISOString().slice(0, 10) : ""].map(esc).join(","));
+  }
+  return Buffer.from("\ufeff" + rows.join("\r\n"), "utf8"); // BOM so Sheets/Excel read the emoji ticks
+}
+
+// Returns a summary, or null when the column is not finished / cannot be archived.
+// Never throws: a Drive outage must not block someone ticking a card.
+async function archiveCompletedGrid(bd, list) {
+  try {
+    const cards = (bd.cards || []).filter((c) => c && c.listId === list.id && !c._deleted);
+    if (cards.length < 2 || !cards.every((c) => c.done)) return null;
+    const token = await googleToken();
+    if (!token) return { error: "google_not_connected" };
+
+    const root = await driveEnsureFolder(token, "Completed grids", GRID_ARCHIVE_ROOT);
+    if (!root || !root.id) return { error: "archive_root_failed" };
+    const sub = await driveEnsureFolder(token, String(list.name), root.id);
+    if (!sub || !sub.id) return { error: "archive_folder_failed" };
+
+    const csv = await drivePutByName(token, gridCsv(cards), String(list.name) + ".csv", sub.id, "text/csv");
+    if (!csv || !csv.id) return { error: "csv_write_failed" };
+
+    // the grid mockup itself — the Grid card whose name carries the same range
+    let img = null;
+    const m = String(list.name).match(/(\d+)\s*[-\u2013]\s*(\d+)/);
+    if (m) {
+      const gc = (bd.cards || []).find((c) => c && !c._deleted && c.listId !== list.id && new RegExp(m[1] + "\\s*[-\u2013]\\s*" + m[2]).test(String(c.name || "")));
+      const gid = gc && driveIdFrom(gc.cover || gc.coverUrl || "");
+      if (gid) {
+        try {
+          const cp = await (await fetch("https://www.googleapis.com/drive/v3/files/" + gid + "/copy?supportsAllDrives=true&fields=id,name", {
+            method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+            body: JSON.stringify({ name: String(list.name) + " grid.jpg", parents: [sub.id] }),
+          })).json();
+          if (cp && cp.id) img = cp.id;
+        } catch (eC) {}
+      }
+    }
+
+    // only now that Drive holds a copy: move the cards off the schedule column
+    let posted = (bd.lists || []).find((l) => String(l.name).toLowerCase() === "posted");
+    if (!posted) {
+      posted = { id: "l" + Math.random().toString(36).slice(2, 10), name: "Posted", collapsed: true };
+      bd.lists = [...(bd.lists || []), posted];
+    }
+    const now = Date.now();
+    for (const c of cards) { c._fromList = String(list.name); c._archivedAt = now; c.listId = posted.id; }
+    bd.lists = (bd.lists || []).filter((l) => l.id !== list.id); // the column is empty now
+    bd._archived = [...(bd._archived || []), { list: String(list.name), at: now, folder: sub.id, csv: csv.id, img, cards: cards.length }];
+
+    return { archived: String(list.name), cards: cards.length, folder: sub.id, csv: csv.id, img, deleted: false };
+  } catch (eA) { return { error: String((eA && eA.message) || eA) }; }
+}
 // Which Drive "Cover Photos" root each brand board pulls monthly covers from.
 // A board can override with board.coverPhotosFolder; this is the built-in default.
 const COVER_ROOTS = { "refillery-haus": "1oce4jwPbTB7x-_OSMzJhpvoXFVAaXVGL" };
@@ -2992,6 +3084,28 @@ export default async function handler(req, res) {
     return;
   }
 
+  // Explicit archive trigger — the board UI saves the whole blob rather than
+  // going through board_cards_patch, so the client calls this after a tick that
+  // finishes a "Schedule N-M" column. Idempotent: a column already archived is
+  // gone from bd.lists, so a repeat call simply reports nothing to do.
+  if (op === "grid_archive" && req.method === "POST") {
+    const authGA = await getAuthEarly(req);
+    if (!ownerRole(authGA)) { res.status(403).json({ error: "Owner only." }); return; }
+    const bGA = req.body || {};
+    const rawGA = await kvGet("lavalle_data"); const blobGA = Array.isArray(rawGA) ? rawGA[0] : rawGA;
+    const bdGA = blobGA && blobGA.boards && blobGA.boards[String(bGA.board || "")];
+    if (!bdGA) { res.status(404).json({ error: "No such board." }); return; }
+    const LGA = (bdGA.lists || []).find((x) => x.id === String(bGA.listId || ""));
+    if (!LGA) { res.json({ ok: true, archived: null, reason: "no_such_list" }); return; }
+    const rGA = await archiveCompletedGrid(bdGA, LGA);
+    if (!rGA) { res.json({ ok: true, archived: null, reason: "not_complete" }); return; }
+    if (rGA.error) { res.status(400).json({ error: rGA.error }); return; }
+    bdGA._rev = (bdGA._rev || 0) + 1; bdGA._stamp = Date.now();
+    await kvSet("lavalle_data", blobGA);
+    res.json({ ok: true, ...rGA });
+    return;
+  }
+
   if (op === "board_cards_patch" && req.method === "POST") {
     const authBP = await getAuthEarly(req);
     if (!ownerRole(authBP)) { res.status(403).json({ error: "Owner only." }); return; }
@@ -3000,15 +3114,26 @@ export default async function handler(req, res) {
     const bdBP = blobBP && blobBP.boards && blobBP.boards[String(bBP.board || "")];
     if (!bdBP) { res.status(404).json({ error: "No such board." }); return; }
     const FIELDS_BP = ["name", "desc", "labels", "members", "cover", "coverUrl", "due", "links", "tags", "attachments", "done", "assetUrl", "carouselUrl", "fmt", "listId", "cliff", "hook", "approved", "_deleted", "_removedAt"];
-    let n = 0; const nowBP = Date.now();
+    let n = 0; const nowBP = Date.now(); const touchedDoneBP = new Set();
     for (const P of (Array.isArray(bBP.patches) ? bBP.patches : [])) {
       const c = (bdBP.cards || []).find((x) => x.id === P.cardId); if (!c || !P.patch) continue;
       for (const k of FIELDS_BP) if (Object.prototype.hasOwnProperty.call(P.patch, k)) c[k] = P.patch[k];
+      if (P.patch.done === true) touchedDoneBP.add(c.listId);
       c._touched = nowBP; n++;
+    }
+    // a tick that completes a "Schedule N-M" column archives that grid
+    let archivedBP = null;
+    if (touchedDoneBP.size) {
+      for (const lid of touchedDoneBP) {
+        const L = (bdBP.lists || []).find((x) => x.id === lid);
+        if (!L || !/^schedule\s*\d+\s*[-\u2013]\s*\d+$/i.test(String(L.name || ""))) continue;
+        const r = await archiveCompletedGrid(bdBP, L);
+        if (r) { archivedBP = r; break; }
+      }
     }
     bdBP._rev = (bdBP._rev || 0) + 1; bdBP._stamp = nowBP;
     await kvSet("lavalle_data", blobBP);
-    res.json({ ok: true, patched: n });
+    res.json({ ok: true, patched: n, ...(archivedBP ? { archive: archivedBP } : {}) });
     return;
   }
 
