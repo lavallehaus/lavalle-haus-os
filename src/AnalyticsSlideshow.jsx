@@ -17,12 +17,13 @@ const tiktokIdOf = (u) => ((u || "").match(/tiktok\.com\/.*\/video\/(\d{8,})/) |
 const driveIdOf = (u) => (/drive\.google\.com|docs\.google\.com/.test(u || "") && !/\/folders\//.test(u || "") ? ((u || "").match(/[-\w]{25,}/) || [])[0] : null) || null;
 
 // Her verdict on a video lives on the card as a label, so it shows on the
-// board too and Claude can read it when cutting: heart = replicate this,
+// board too and Claude can read it when cutting: heart = she loves it (her note says what to take from it),
 // cross = not her taste. One or the other, or neither.
-export const TASTE_LIKE = { n: "♥ Replicate", c: "#F3E6E3" };
+export const TASTE_LIKE = { n: "♥ Love this", c: "#F3E6E3" };
+const LIKE_NAMES = [TASTE_LIKE.n, "♥ Replicate"]; // "Replicate" was the first name for it
 export const TASTE_NO = { n: "✕ Not my taste", c: "#E0E0DD" };
-const isTaste = (l) => l && (l.n === TASTE_LIKE.n || l.n === TASTE_NO.n);
-export const tasteOf = (card) => { const l = ((card && card.labels) || []).find(isTaste); return !l ? null : l.n === TASTE_LIKE.n ? "like" : "no"; };
+const isTaste = (l) => l && (LIKE_NAMES.includes(l.n) || l.n === TASTE_NO.n);
+export const tasteOf = (card) => { const l = ((card && card.labels) || []).find(isTaste); return !l ? null : LIKE_NAMES.includes(l.n) ? "like" : "no"; };
 export const withTaste = (labels, v) => [...(labels || []).filter((l) => !isTaste(l)), ...(v === "like" ? [TASTE_LIKE] : v === "no" ? [TASTE_NO] : [])];
 
 // Her one-line reason sits on the card as a "Her note:" line at the end of
@@ -90,15 +91,15 @@ function Slide({ s, width, height, side, onRate, onNote, onDone }) {
       </div>
       {onRate && (
         <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
-          <button onClick={() => { justRated.current = true; onRate(s.id, s.taste === "like" ? null : "like"); }} aria-pressed={s.taste === "like"} title="Replicate this when you edit"
-            style={{ flex: 1, background: s.taste === "like" ? "#F3E6E3" : "transparent", border: "1px solid " + (s.taste === "like" ? "#F3E6E3" : "rgba(237,233,226,0.35)"), borderRadius: 14, color: s.taste === "like" ? "#7a3b3b" : ivory, fontFamily: sans, fontSize: 11, letterSpacing: 0.6, padding: "7px 8px", cursor: "pointer" }}>{s.taste === "like" ? "♥" : "♡"} Replicate</button>
+          <button onClick={() => { justRated.current = true; onRate(s.id, s.taste === "like" ? null : "like"); }} aria-pressed={s.taste === "like"} title="I love this: say what you like about it"
+            style={{ flex: 1, background: s.taste === "like" ? "#F3E6E3" : "transparent", border: "1px solid " + (s.taste === "like" ? "#F3E6E3" : "rgba(237,233,226,0.35)"), borderRadius: 14, color: s.taste === "like" ? "#7a3b3b" : ivory, fontFamily: sans, fontSize: 11, letterSpacing: 0.6, padding: "7px 8px", cursor: "pointer" }}>{s.taste === "like" ? "♥" : "♡"} Love this</button>
           <button onClick={() => { justRated.current = true; onRate(s.id, s.taste === "no" ? null : "no"); }} aria-pressed={s.taste === "no"} title="Not my taste, do not copy this"
             style={{ flex: 1, background: s.taste === "no" ? "#E0E0DD" : "transparent", border: "1px solid " + (s.taste === "no" ? "#E0E0DD" : "rgba(237,233,226,0.35)"), borderRadius: 14, color: s.taste === "no" ? "#1a1a1a" : ivory, fontFamily: sans, fontSize: 11, letterSpacing: 0.6, padding: "7px 8px", cursor: "pointer" }}>✕ Not my taste</button>
         </div>
       )}
       {onNote && s.taste && (
         <input value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={saveNote} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveNote(); e.target.blur(); if (onDone) onDone(s.id); } e.stopPropagation(); }} maxLength={160} ref={noteRef}
-          placeholder={s.taste === "no" ? "Why not? One line, then Enter" : "What do you like? One line, then Enter"}
+          placeholder={s.taste === "no" ? "Why not? One line, then Enter" : "What do you love about it? One line, then Enter"}
           style={{ marginTop: 8, width: "100%", boxSizing: "border-box", background: "rgba(255,255,255,0.08)", border: "1px solid rgba(237,233,226,0.3)", borderRadius: 10, color: "#FFFFFF", fontFamily: sans, fontSize: 12.5, padding: "8px 10px", outline: "none" }} />
       )}
       <div style={{ marginTop: 8, background: "#F7F4EF", borderRadius: 12, padding: open ? "11px 13px" : "0 13px", maxHeight: open && shown ? 460 : 0, opacity: open && shown ? 1 : 0, transform: open && shown ? "translateY(0)" : "translateY(10px)", overflow: "hidden", transition: "max-height .35s ease, opacity .35s ease, transform .35s ease, padding .35s ease" }}>
@@ -210,12 +211,12 @@ export function TasteRow({ card, onRate, onNote }) {
   return (
     <div onClick={stop} onMouseDown={stop} onTouchStart={stop} onDragStart={(e) => { e.preventDefault(); e.stopPropagation(); }} draggable={false} style={{ marginTop: 8 }}>
       <div style={{ display: "flex", gap: 6 }}>
-        <button onClick={() => onRate(card.id, taste === "like" ? null : "like")} aria-pressed={taste === "like"} title="Replicate this when you edit" style={btn(taste === "like", "#F3E6E3")}>{taste === "like" ? "♥" : "♡"} Replicate</button>
+        <button onClick={() => onRate(card.id, taste === "like" ? null : "like")} aria-pressed={taste === "like"} title="I love this: say what you like about it" style={btn(taste === "like", "#F3E6E3")}>{taste === "like" ? "♥" : "♡"} Love this</button>
         <button onClick={() => onRate(card.id, taste === "no" ? null : "no")} aria-pressed={taste === "no"} title="Not my taste, do not copy this" style={btn(taste === "no", "#E0E0DD")}>✕ Not my taste</button>
       </div>
       {taste && (
         <input value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={save} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } }} maxLength={160}
-          placeholder={taste === "no" ? "Why not? One line, then Enter" : "What do you like? One line, then Enter"}
+          placeholder={taste === "no" ? "Why not? One line, then Enter" : "What do you love about it? One line, then Enter"}
           style={{ marginTop: 6, width: "100%", boxSizing: "border-box", background: "#FFFFFF", border: "1px solid #E0E0DD", borderRadius: 8, color: "#1A1A1A", fontFamily: sans, fontSize: 12, padding: "6px 8px", outline: "none" }} />
       )}
     </div>
