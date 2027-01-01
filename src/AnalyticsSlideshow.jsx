@@ -1,0 +1,130 @@
+import React, { useEffect, useRef, useState } from "react";
+
+// Analytics board — a full-screen slideshow of the videos being studied.
+// Three tall cards across (one on a phone), arrows either side, and under each
+// video its one-line takeaway popping up once the card is on screen.
+//
+// A card becomes a slide when it carries a video:
+//   · a TikTok link  → played in TikTok's own embed player (nothing is copied)
+//   · a Drive link   → her own screen recording, streamed by op=drive_video
+// The takeaway is the card's "Takeaway:" line, or failing that its first line.
+
+const sans = "'Helvetica Neue', Helvetica, Arial, sans-serif";
+const ivory = "#EDE9E2";
+
+const tiktokIdOf = (u) => ((u || "").match(/tiktok\.com\/.*\/video\/(\d{8,})/) || [])[1] || null;
+// A Drive FILE link only: a folder link is somewhere to go, not a video to play.
+const driveIdOf = (u) => (/drive\.google\.com|docs\.google\.com/.test(u || "") && !/\/folders\//.test(u || "") ? ((u || "").match(/[-\w]{25,}/) || [])[0] : null) || null;
+
+export const analyticsSlideOf = (card) => {
+  if (!card || card._deleted) return null;
+  const urls = [card.assetUrl, ...((card.links || []).map((l) => l && l.u))].filter(Boolean);
+  let tiktok = null, drive = null, link = null;
+  for (const u of urls) {
+    if (!tiktok && tiktokIdOf(u)) { tiktok = tiktokIdOf(u); link = link || u; }
+    else if (!drive && driveIdOf(u)) { drive = driveIdOf(u); }
+  }
+  if (!tiktok && !drive) return null;
+  const lines = (card.desc || "").split("\n").map((s) => s.trim()).filter(Boolean);
+  const tk = lines.find((s) => /^takeaway\s*:/i.test(s));
+  const takeaway = tk ? tk.replace(/^takeaway\s*:\s*/i, "") : (lines[0] || "");
+  const stats = lines.find((s) => /views|saves/i.test(s) && !/^takeaway/i.test(s)) || "";
+  const transcript = lines.find((s) => /^transcript\s*:/i.test(s));
+  return { id: card.id, name: card.name || "", tiktok, drive, link, takeaway, stats, transcript: transcript ? transcript.replace(/^transcript\s*:\s*/i, "") : "" };
+};
+
+const arrow = (side) => ({ position: "absolute", [side]: 14, top: "42%", transform: "translateY(-50%)", zIndex: 3, background: "transparent", border: "none", color: "#FFFFFF", fontSize: 44, lineHeight: 1, cursor: "pointer", padding: "10px 12px", opacity: 0.9 });
+
+function Slide({ s, width, height }) {
+  const [shown, setShown] = useState(false);
+  const [open, setOpen] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setShown(true), 260); return () => clearTimeout(t); }, []);
+  return (
+    <div style={{ width, flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "stretch" }}>
+      <div style={{ width, height, borderRadius: 22, overflow: "hidden", background: "#1c1b19", position: "relative" }}>
+        {s.tiktok ? (
+          <iframe title={s.name} src={"https://www.tiktok.com/embed/v2/" + s.tiktok} allow="encrypted-media; fullscreen" style={{ width: "100%", height: "100%", border: 0, display: "block", background: "#1c1b19" }} />
+        ) : (
+          <video src={"/api/data?op=drive_video&id=" + s.drive} controls playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block", background: "#000" }} />
+        )}
+      </div>
+      <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 8, minHeight: 28 }}>
+        <div style={{ flex: 1, minWidth: 0, fontFamily: sans, fontSize: 12, letterSpacing: 0.6, color: ivory, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.name}</div>
+        <button onClick={() => setOpen((v) => !v)} style={{ background: "transparent", border: "1px solid rgba(237,233,226,0.35)", borderRadius: 14, color: ivory, fontFamily: sans, fontSize: 9, letterSpacing: 1.6, textTransform: "uppercase", padding: "5px 10px", cursor: "pointer" }}>{open ? "Hide" : "Takeaway"}</button>
+        {s.link && <a href={s.link} target="_blank" rel="noreferrer" style={{ background: ivory, border: "1px solid " + ivory, borderRadius: 14, color: "#1a1a1a", fontFamily: sans, fontSize: 9, letterSpacing: 1.6, textTransform: "uppercase", padding: "5px 10px", textDecoration: "none", whiteSpace: "nowrap" }}>Open ↗</a>}
+      </div>
+      <div style={{ marginTop: 8, background: "#F7F4EF", borderRadius: 12, padding: open ? "11px 13px" : "0 13px", maxHeight: open && shown ? 220 : 0, opacity: open && shown ? 1 : 0, transform: open && shown ? "translateY(0)" : "translateY(10px)", overflow: "hidden", transition: "max-height .35s ease, opacity .35s ease, transform .35s ease, padding .35s ease" }}>
+        <div style={{ fontFamily: sans, fontSize: 8.5, letterSpacing: 2, textTransform: "uppercase", color: "#8F8676", marginBottom: 4 }}>Takeaway</div>
+        <div style={{ fontFamily: sans, fontSize: 13.5, lineHeight: 1.4, color: "#1a1a1a" }}>{s.takeaway || "No takeaway written yet."}</div>
+        {s.stats && <div style={{ fontFamily: sans, fontSize: 10.5, color: "#71716C", marginTop: 6 }}>{s.stats}</div>}
+        {s.transcript && <div style={{ fontFamily: "Georgia, serif", fontStyle: "italic", fontSize: 11.5, lineHeight: 1.4, color: "#55524c", marginTop: 6 }}>“{s.transcript}”</div>}
+      </div>
+    </div>
+  );
+}
+
+export default function AnalyticsSlideshow({ board, onClose }) {
+  const groups = (board.lists || []).map((l) => ({
+    key: l.id, label: l.name,
+    slides: (board.cards || []).filter((cd) => cd.listId === l.id).map(analyticsSlideOf).filter(Boolean),
+  })).filter((g) => g.slides.length);
+  const [gi, setGi] = useState(0);
+  const [at, setAt] = useState(0);
+  const [vw, setVw] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 1200));
+  const [vh, setVh] = useState(() => (typeof window !== "undefined" ? window.innerHeight : 800));
+  const touchX = useRef(null);
+  useEffect(() => { const r = () => { setVw(window.innerWidth); setVh(window.innerHeight); }; window.addEventListener("resize", r); return () => window.removeEventListener("resize", r); }, []);
+  const g = groups[gi] || { label: "", slides: [] };
+  const per = vw < 640 ? 1 : vw < 980 ? 2 : 3;
+  const n = g.slides.length;
+  const maxAt = Math.max(0, n - per);
+  const go = (d) => setAt((p) => Math.min(maxAt, Math.max(0, p + d)));
+  useEffect(() => { setAt(0); }, [gi]);
+  useEffect(() => { if (at > maxAt) setAt(maxAt); }, [maxAt]); // eslint-disable-line
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }); // eslint-disable-line
+  // Card size: 9:16, as tall as the screen allows once the takeaway has room.
+  const gap = 14;
+  const availW = Math.min(vw - 130, 1040);
+  const byW = (availW - gap * (per - 1)) / per;
+  const byH = (vh - 300) * 9 / 16;
+  const width = Math.max(200, Math.floor(Math.min(byW, byH, 340)));
+  const height = Math.floor(width * 16 / 9);
+  const visible = g.slides.slice(at, at + per);
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 400, background: "#000000", display: "flex", flexDirection: "column" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 18px", borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
+        <div style={{ fontFamily: sans, fontSize: 11, letterSpacing: 2.5, textTransform: "uppercase", color: ivory, whiteSpace: "nowrap" }}>{board.name} · Slideshow</div>
+        <div style={{ flex: 1, display: "flex", gap: 6, overflowX: "auto", justifyContent: "center", WebkitOverflowScrolling: "touch" }}>
+          {groups.map((gg, i) => (
+            <button key={gg.key} onClick={() => setGi(i)} style={{ flexShrink: 0, background: i === gi ? ivory : "transparent", color: i === gi ? "#1a1a1a" : "rgba(237,233,226,0.6)", border: `1px solid ${i === gi ? ivory : "rgba(237,233,226,0.25)"}`, borderRadius: 2, padding: "5px 14px", fontFamily: sans, fontSize: 10, letterSpacing: 1.5, textTransform: "uppercase", cursor: "pointer" }}>{gg.label} · {gg.slides.length}</button>
+          ))}
+        </div>
+        <button onClick={onClose} style={{ background: "transparent", border: "1px solid rgba(237,233,226,0.4)", borderRadius: 6, color: ivory, width: 32, height: 32, fontSize: 16, cursor: "pointer" }}>×</button>
+      </div>
+      <div style={{ flex: 1, position: "relative", display: "flex", alignItems: "flex-start", justifyContent: "center", overflowY: "auto", padding: "22px 0 10px" }}
+        onTouchStart={(e) => { touchX.current = e.touches[0].clientX; }}
+        onTouchEnd={(e) => { if (touchX.current == null) return; const dx = e.changedTouches[0].clientX - touchX.current; if (Math.abs(dx) > 45) go(dx < 0 ? 1 : -1); touchX.current = null; }}>
+        {n ? (
+          <>
+            {at > 0 && <button onClick={() => go(-1)} style={arrow("left")} aria-label="Previous">‹</button>}
+            <div style={{ display: "flex", gap, alignItems: "flex-start" }}>
+              {visible.map((s) => <Slide key={s.id} s={s} width={width} height={height} />)}
+            </div>
+            {at < maxAt && <button onClick={() => go(1)} style={arrow("right")} aria-label="Next">›</button>}
+          </>
+        ) : (
+          <div style={{ fontFamily: sans, fontSize: 12, color: "rgba(237,233,226,0.55)", textAlign: "center", padding: 40, maxWidth: 420, lineHeight: 1.6 }}>No videos on this board yet. A card shows here once it carries a TikTok link or a Drive screen recording.</div>
+        )}
+      </div>
+      {n > per && (
+        <div style={{ display: "flex", gap: 6, justifyContent: "center", padding: "8px 0 16px" }}>
+          {Array.from({ length: maxAt + 1 }).map((_, i) => <div key={i} onClick={() => setAt(i)} style={{ width: i === at ? 20 : 7, height: 7, borderRadius: 4, background: i === at ? "#CDBBA7" : "rgba(237,233,226,0.3)", cursor: "pointer", transition: "width .2s" }} />)}
+        </div>
+      )}
+    </div>
+  );
+}

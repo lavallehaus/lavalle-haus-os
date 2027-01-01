@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import ContentBrain from "./ContentBrain.jsx";
 import PRHub from "./PRHub.jsx";
 import FoldLedger from "./FoldLedger.jsx";
+import AnalyticsSlideshow from "./AnalyticsSlideshow.jsx";
+import { ANALYTICS_BOARD_KEY, ANALYTICS_BOARD } from "./analyticsSeed.js";
 import { UGC_DM_SCRIPT, UGC_EMAIL_SUBJECT, UGC_EMAIL_BODY, UGC_BRIEF_PDF, UGC_EMAIL_FROM, composeOutreachEmail } from "./ugcOutreach.js";
 import { useVoice, ttsSupported, srSupported, cardSpeech, matchList, isStopCommand, isNextCommand } from "./voice.js";
 
@@ -846,6 +848,7 @@ export default function Boards({ data, onSave, team = [], viewer = { name: "", e
   // Cliff notes (her ask Nov 20 2026): a strategy card can carry 4-5 plain lines
   // a teammate reads at a glance. The button only appears when the card has them.
   const [cliffOpen, setCliffOpen] = useState(null);
+  const [slideshow, setSlideshow] = useState(false); // Analytics board: full-screen video slideshow with takeaways
   const [lookbook, setLookbook] = useState(false); // full-screen swipeable month view of a board's looks
   const [shoots, setShoots] = useState(null); // photoshoot dates from the connected calendar ([{month:"YYYY-MM", label, date}])
   const [linking, setLinking] = useState(null); // progress text while Link assets runs
@@ -1192,6 +1195,12 @@ export default function Boards({ data, onSave, team = [], viewer = { name: "", e
         { id: "flc-auto", listId: "fl-rules", name: "Automations wired to this board", labels: [], members: [], comments: [],
           desc: "· This board self-created with the ledger sheet on it; fall-drop pieces and verified shoot costs (from the 2026 receipts email label) were pre-seeded.\n· MONDAYS 8:30 AM — \"TF conversion deep-dive\" scheduled task: carries Friday's Lavalle Haus deep-dive findings to The Fold, sweeps Maison Margiela / The Row / Toteme / Brunello Cucinelli, checks every Fold PDP for breakage.\n· FRIDAYS 8:30 AM — the LH deep-dive now saves its report to disk so Monday's task can read it.\n· Pricing rule (3–4x FashionGo wholesale) is saved in Claude's permanent memory and enforced whenever an item is added." },
       ] } });
+  }, [boards, viewer.owner]); // eslint-disable-line
+  // Lavalle Sisters · Analytics board (videos being studied + takeaways) —
+  // self-seeds once for the owner, the same way the Fold ledger does.
+  useEffect(() => {
+    if (!viewer.owner || !boards || !boards["lavalle-sisters"] || boards[ANALYTICS_BOARD_KEY]) return;
+    commit({ ...boards, [ANALYTICS_BOARD_KEY]: ANALYTICS_BOARD });
   }, [boards, viewer.owner]); // eslint-disable-line
   const undo = () => { if (!past.length) return; const prev = past[past.length - 1]; setPast((p) => p.slice(0, -1)); setFuture((f) => [boards, ...f].slice(0, 50)); setBoards(prev); onSave && onSave(prev); };
   const redo = () => { if (!future.length) return; const nxt = future[0]; setFuture((f) => f.slice(1)); setPast((p) => [...p.slice(-49), boards]); setBoards(nxt); onSave && onSave(nxt); };
@@ -1772,7 +1781,8 @@ export default function Boards({ data, onSave, team = [], viewer = { name: "", e
               {/* the 15-min automations already link assets + flow covers on the brand boards (her ask, Oct 5 2026) */}
               {!["the-fold", "lavalle-sisters"].includes(open) && <button onClick={() => runLinkAssets(open)} disabled={!!linking} style={{ ...ghost, opacity: linking ? 0.5 : 1 }} title="Match every Post N card to its numbered reel/carousel in Drive">{linking || "Link assets"}</button>}
               {viewer.owner && !["the-fold", "lavalle-sisters"].includes(open) && <button onClick={() => runSyncCovers(open)} disabled={!!linking} style={{ ...ghost, opacity: linking ? 0.5 : 1 }} title="Pull numbered covers from this brand's Cover Photos ▸ Month folder onto each Post N card">{linking || "⟳ Sync covers"}</button>}
-              {open !== "the-fold" && <button onClick={() => setLookbook(true)} style={ghost} title="Swipe through this board's looks by launch month">◫ Lookbook</button>}
+              {open === ANALYTICS_BOARD_KEY && <button onClick={() => setSlideshow(true)} style={{ ...ghost, background: c.ink, color: "#FFFFFF", borderColor: c.ink }} title="Watch this board's videos three across, with the takeaway under each">▶ Slideshow</button>}
+              {open !== "the-fold" && open !== ANALYTICS_BOARD_KEY && <button onClick={() => setLookbook(true)} style={ghost} title="Swipe through this board's looks by launch month">◫ Lookbook</button>}
               {/* Read the board out loud, and take a spoken command. Hidden
                   entirely on a browser with no speech support rather than
                   shipped as a control that does nothing. */}
@@ -2458,6 +2468,7 @@ export default function Boards({ data, onSave, team = [], viewer = { name: "", e
           onComment={(text) => addComment(editCard.boardKey, editCard.cardId, text)}
         />
       )}
+      {slideshow && board && <AnalyticsSlideshow board={board} onClose={() => setSlideshow(false)} />}
       {lookbook && board && <LookbookView board={/marketing pr/i.test((board.name || "")) && boards["the-fold"] ? boards["the-fold"] : board} shoots={shoots} onClose={() => setLookbook(false)} />}
     </div>
   );
