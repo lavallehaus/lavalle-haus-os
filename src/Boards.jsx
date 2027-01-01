@@ -1202,6 +1202,24 @@ export default function Boards({ data, onSave, team = [], viewer = { name: "", e
     if (!viewer.owner || !boards || !boards["lavalle-sisters"] || boards[ANALYTICS_BOARD_KEY]) return;
     commit({ ...boards, [ANALYTICS_BOARD_KEY]: ANALYTICS_BOARD });
   }, [boards, viewer.owner]); // eslint-disable-line
+  // Seeded Analytics cards gain an "Example:" line under their takeaway. Only
+  // ever ADDS that one line to a seeded card that has none; her edits stay.
+  useEffect(() => {
+    const ab = boards && boards[ANALYTICS_BOARD_KEY];
+    if (!viewer.owner || !ab || !Array.isArray(ab.cards)) return;
+    const seedEx = {};
+    ANALYTICS_BOARD.cards.forEach((sc) => { const l = (sc.desc || "").split("\n").find((x) => /^Example:/.test(x)); if (l) seedEx[sc.id] = l; });
+    const need = ab.cards.filter((cd) => seedEx[cd.id] && !cd._deleted && !/^Example:/m.test(cd.desc || ""));
+    if (!need.length) return;
+    const ids = new Set(need.map((cd) => cd.id));
+    commit({ ...boards, [ANALYTICS_BOARD_KEY]: { ...ab, cards: ab.cards.map((cd) => {
+      if (!ids.has(cd.id)) return cd;
+      const lines = (cd.desc || "").split("\n");
+      const at = lines.findIndex((x) => /^Takeaway:/i.test(x));
+      lines.splice(at >= 0 ? at + 1 : 0, 0, seedEx[cd.id]);
+      return { ...cd, desc: lines.join("\n") };
+    }) } });
+  }, [boards, viewer.owner]); // eslint-disable-line
   const undo = () => { if (!past.length) return; const prev = past[past.length - 1]; setPast((p) => p.slice(0, -1)); setFuture((f) => [boards, ...f].slice(0, 50)); setBoards(prev); onSave && onSave(prev); };
   const redo = () => { if (!future.length) return; const nxt = future[0]; setFuture((f) => f.slice(1)); setPast((p) => [...p.slice(-49), boards]); setBoards(nxt); onSave && onSave(nxt); };
 
