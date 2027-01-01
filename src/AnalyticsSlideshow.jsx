@@ -61,10 +61,15 @@ export const analyticsSlideOf = (card) => {
 
 const arrow = (side) => ({ position: "absolute", [side]: 14, top: "42%", transform: "translateY(-50%)", zIndex: 3, background: "transparent", border: "none", color: "#FFFFFF", fontSize: 44, lineHeight: 1, cursor: "pointer", padding: "10px 12px", opacity: 0.9 });
 
-function Slide({ s, width, height, onRate, onNote }) {
+function Slide({ s, width, height, onRate, onNote, onDone }) {
   const [draft, setDraft] = useState(s.note || "");
   useEffect(() => { setDraft(s.note || ""); }, [s.note]);
   const saveNote = () => { if (onNote && draft.trim() !== (s.note || "")) onNote(s.id, draft); };
+  // Put the cursor in the note field only right after SHE rates, never when a
+  // rated slide merely scrolls into view (that would pop the phone keyboard).
+  const noteRef = useRef(null);
+  const justRated = useRef(false);
+  useEffect(() => { if (justRated.current && s.taste && noteRef.current) noteRef.current.focus(); justRated.current = false; }, [s.taste]);
   const [shown, setShown] = useState(false);
   const [open, setOpen] = useState(true);
   useEffect(() => { const t = setTimeout(() => setShown(true), 260); return () => clearTimeout(t); }, []);
@@ -84,15 +89,15 @@ function Slide({ s, width, height, onRate, onNote }) {
       </div>
       {onRate && (
         <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
-          <button onClick={() => onRate(s.id, s.taste === "like" ? null : "like")} aria-pressed={s.taste === "like"} title="Replicate this when you edit"
+          <button onClick={() => { justRated.current = true; onRate(s.id, s.taste === "like" ? null : "like"); }} aria-pressed={s.taste === "like"} title="Replicate this when you edit"
             style={{ flex: 1, background: s.taste === "like" ? "#F3E6E3" : "transparent", border: "1px solid " + (s.taste === "like" ? "#F3E6E3" : "rgba(237,233,226,0.35)"), borderRadius: 14, color: s.taste === "like" ? "#7a3b3b" : ivory, fontFamily: sans, fontSize: 11, letterSpacing: 0.6, padding: "7px 8px", cursor: "pointer" }}>{s.taste === "like" ? "♥" : "♡"} Replicate</button>
-          <button onClick={() => onRate(s.id, s.taste === "no" ? null : "no")} aria-pressed={s.taste === "no"} title="Not my taste, do not copy this"
+          <button onClick={() => { justRated.current = true; onRate(s.id, s.taste === "no" ? null : "no"); }} aria-pressed={s.taste === "no"} title="Not my taste, do not copy this"
             style={{ flex: 1, background: s.taste === "no" ? "#E0E0DD" : "transparent", border: "1px solid " + (s.taste === "no" ? "#E0E0DD" : "rgba(237,233,226,0.35)"), borderRadius: 14, color: s.taste === "no" ? "#1a1a1a" : ivory, fontFamily: sans, fontSize: 11, letterSpacing: 0.6, padding: "7px 8px", cursor: "pointer" }}>✕ Not my taste</button>
         </div>
       )}
       {onNote && s.taste && (
-        <input value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={saveNote} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } e.stopPropagation(); }} maxLength={160}
-          placeholder={s.taste === "no" ? "Why not? One line for Claude" : "What do you like about it? One line"}
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={saveNote} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveNote(); e.target.blur(); if (onDone) onDone(s.id); } e.stopPropagation(); }} maxLength={160} ref={noteRef}
+          placeholder={s.taste === "no" ? "Why not? One line, then Enter" : "What do you like? One line, then Enter"}
           style={{ marginTop: 8, width: "100%", boxSizing: "border-box", background: "rgba(255,255,255,0.08)", border: "1px solid rgba(237,233,226,0.3)", borderRadius: 10, color: "#FFFFFF", fontFamily: sans, fontSize: 12.5, padding: "8px 10px", outline: "none" }} />
       )}
       <div style={{ marginTop: 8, background: "#F7F4EF", borderRadius: 12, padding: open ? "11px 13px" : "0 13px", maxHeight: open && shown ? 460 : 0, opacity: open && shown ? 1 : 0, transform: open && shown ? "translateY(0)" : "translateY(10px)", overflow: "hidden", transition: "max-height .35s ease, opacity .35s ease, transform .35s ease, padding .35s ease" }}>
@@ -130,9 +135,17 @@ export default function AnalyticsSlideshow({ board, onClose, onRate, onNote }) {
   const maxAt = Math.max(0, n - per);
   const go = (d) => setAt((p) => Math.min(maxAt, Math.max(0, p + d)));
   useEffect(() => { setAt(0); }, [gi]);
+  // Rated and commented: slide on to the next video (or the next hashtag when
+  // this one is finished), so she can go through the set without the arrows.
+  const done = (id) => {
+    const i = g.slides.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    if (i + 1 >= n) { if (gi + 1 < groups.length) setGi(gi + 1); return; }
+    setAt(Math.min(maxAt, i + 1));
+  };
   useEffect(() => { if (at > maxAt) setAt(maxAt); }, [maxAt]); // eslint-disable-line
   useEffect(() => {
-    const onKey = (e) => { if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === "Escape") onClose(); };
+    const onKey = (e) => { if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName || "")) return; if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }); // eslint-disable-line
@@ -162,7 +175,7 @@ export default function AnalyticsSlideshow({ board, onClose, onRate, onNote }) {
           <>
             {at > 0 && <button onClick={() => go(-1)} style={arrow("left")} aria-label="Previous">‹</button>}
             <div style={{ display: "flex", gap, alignItems: "flex-start" }}>
-              {visible.map((s) => <Slide key={s.id} s={s} width={width} height={height} onRate={onRate} onNote={onNote} />)}
+              {visible.map((s) => <Slide key={s.id} s={s} width={width} height={height} onRate={onRate} onNote={onNote} onDone={done} />)}
             </div>
             {at < maxAt && <button onClick={() => go(1)} style={arrow("right")} aria-label="Next">›</button>}
           </>
@@ -174,6 +187,31 @@ export default function AnalyticsSlideshow({ board, onClose, onRate, onNote }) {
         <div style={{ display: "flex", gap: 6, justifyContent: "center", padding: "8px 0 16px" }}>
           {Array.from({ length: maxAt + 1 }).map((_, i) => <div key={i} onClick={() => setAt(i)} style={{ width: i === at ? 20 : 7, height: 7, borderRadius: 4, background: i === at ? "#CDBBA7" : "rgba(237,233,226,0.3)", cursor: "pointer", transition: "width .2s" }} />)}
         </div>
+      )}
+    </div>
+  );
+}
+
+// The same verdict + one-line why, on the board's own card tile.
+export function TasteRow({ card, onRate, onNote }) {
+  const taste = tasteOf(card);
+  const nl = (card.desc || "").split("\n").map((x) => x.trim()).find((x) => /^her note\s*:/i.test(x));
+  const note = nl ? nl.replace(/^her note\s*:\s*/i, "") : "";
+  const [draft, setDraft] = useState(note);
+  useEffect(() => { setDraft(note); }, [note]);
+  const save = () => { if (draft.trim() !== note) onNote(card.id, draft); };
+  const stop = (e) => e.stopPropagation();
+  const btn = (on, tint) => ({ flex: 1, background: on ? tint : "transparent", border: "1px solid " + (on ? tint : "#E0E0DD"), borderRadius: 12, color: "#1A1A1A", fontFamily: sans, fontSize: 10.5, padding: "5px 6px", cursor: "pointer", whiteSpace: "nowrap" });
+  return (
+    <div onClick={stop} onMouseDown={stop} onTouchStart={stop} onDragStart={(e) => { e.preventDefault(); e.stopPropagation(); }} draggable={false} style={{ marginTop: 8 }}>
+      <div style={{ display: "flex", gap: 6 }}>
+        <button onClick={() => onRate(card.id, taste === "like" ? null : "like")} aria-pressed={taste === "like"} title="Replicate this when you edit" style={btn(taste === "like", "#F3E6E3")}>{taste === "like" ? "♥" : "♡"} Replicate</button>
+        <button onClick={() => onRate(card.id, taste === "no" ? null : "no")} aria-pressed={taste === "no"} title="Not my taste, do not copy this" style={btn(taste === "no", "#E0E0DD")}>✕ Not my taste</button>
+      </div>
+      {taste && (
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={save} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } }} maxLength={160}
+          placeholder={taste === "no" ? "Why not? One line, then Enter" : "What do you like? One line, then Enter"}
+          style={{ marginTop: 6, width: "100%", boxSizing: "border-box", background: "#FFFFFF", border: "1px solid #E0E0DD", borderRadius: 8, color: "#1A1A1A", fontFamily: sans, fontSize: 12, padding: "6px 8px", outline: "none" }} />
       )}
     </div>
   );
