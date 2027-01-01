@@ -28,11 +28,14 @@ export const analyticsSlideOf = (card) => {
   const lines = (card.desc || "").split("\n").map((s) => s.trim()).filter(Boolean);
   const tk = lines.find((s) => /^takeaway\s*:/i.test(s));
   const takeaway = tk ? tk.replace(/^takeaway\s*:\s*/i, "") : (lines[0] || "");
+  const sl = lines.find((s) => /^(she|he|they) (wrote|said)\s*:/i.test(s));
+  const said = sl ? sl.replace(/^(she|he|they) (wrote|said)\s*:\s*/i, "") : "";
+  const saidLabel = sl && /said\s*:/i.test(sl.slice(0, 12)) ? "What she said" : "What she wrote";
   const exl = lines.find((s) => /^example\s*:/i.test(s));
   const example = exl ? exl.replace(/^example\s*:\s*/i, "") : "";
-  const stats = lines.find((s) => /views|saves/i.test(s) && !/^(takeaway|example)/i.test(s)) || "";
+  const stats = lines.find((s) => /views|saves/i.test(s) && !/^(takeaway|example|she |he |they )/i.test(s)) || "";
   const transcript = lines.find((s) => /^transcript\s*:/i.test(s));
-  return { id: card.id, name: card.name || "", tiktok, drive, link, takeaway, example, stats, transcript: transcript ? transcript.replace(/^transcript\s*:\s*/i, "") : "" };
+  return { id: card.id, name: card.name || "", tiktok, drive, link, takeaway, said, saidLabel, example, stats, transcript: transcript ? transcript.replace(/^transcript\s*:\s*/i, "") : "" };
 };
 
 const arrow = (side) => ({ position: "absolute", [side]: 14, top: "42%", transform: "translateY(-50%)", zIndex: 3, background: "transparent", border: "none", color: "#FFFFFF", fontSize: 44, lineHeight: 1, cursor: "pointer", padding: "10px 12px", opacity: 0.9 });
@@ -55,9 +58,13 @@ function Slide({ s, width, height }) {
         <button onClick={() => setOpen((v) => !v)} style={{ background: "transparent", border: "1px solid rgba(237,233,226,0.35)", borderRadius: 14, color: ivory, fontFamily: sans, fontSize: 9, letterSpacing: 1.6, textTransform: "uppercase", padding: "5px 10px", cursor: "pointer" }}>{open ? "Hide" : "Takeaway"}</button>
         {s.link && <a href={s.link} target="_blank" rel="noreferrer" style={{ background: ivory, border: "1px solid " + ivory, borderRadius: 14, color: "#1a1a1a", fontFamily: sans, fontSize: 9, letterSpacing: 1.6, textTransform: "uppercase", padding: "5px 10px", textDecoration: "none", whiteSpace: "nowrap" }}>Open ↗</a>}
       </div>
-      <div style={{ marginTop: 8, background: "#F7F4EF", borderRadius: 12, padding: open ? "11px 13px" : "0 13px", maxHeight: open && shown ? 320 : 0, opacity: open && shown ? 1 : 0, transform: open && shown ? "translateY(0)" : "translateY(10px)", overflow: "hidden", transition: "max-height .35s ease, opacity .35s ease, transform .35s ease, padding .35s ease" }}>
+      <div style={{ marginTop: 8, background: "#F7F4EF", borderRadius: 12, padding: open ? "11px 13px" : "0 13px", maxHeight: open && shown ? 460 : 0, opacity: open && shown ? 1 : 0, transform: open && shown ? "translateY(0)" : "translateY(10px)", overflow: "hidden", transition: "max-height .35s ease, opacity .35s ease, transform .35s ease, padding .35s ease" }}>
         <div style={{ fontFamily: sans, fontSize: 8.5, letterSpacing: 2, textTransform: "uppercase", color: "#8F8676", marginBottom: 4 }}>Takeaway</div>
         <div style={{ fontFamily: sans, fontSize: 13.5, lineHeight: 1.4, color: "#1a1a1a" }}>{s.takeaway || "No takeaway written yet."}</div>
+        {s.said && (<div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #E4DED4" }}>
+          <div style={{ fontFamily: sans, fontSize: 8.5, letterSpacing: 2, textTransform: "uppercase", color: "#8F8676", marginBottom: 3 }}>{s.saidLabel} · what led to it</div>
+          <div style={{ fontFamily: sans, fontSize: 12.5, lineHeight: 1.4, color: "#3a3833" }}>{s.said.charAt(0).toUpperCase() + s.said.slice(1)}</div>
+        </div>)}
         {s.example && (<div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #E4DED4" }}>
           <div style={{ fontFamily: sans, fontSize: 8.5, letterSpacing: 2, textTransform: "uppercase", color: "#8F8676", marginBottom: 3 }}>Example for us</div>
           <div style={{ fontFamily: "Georgia, serif", fontStyle: "italic", fontSize: 13, lineHeight: 1.4, color: "#1a1a1a" }}>{s.example}</div>
@@ -96,7 +103,7 @@ export default function AnalyticsSlideshow({ board, onClose }) {
   const gap = 14;
   const availW = Math.min(vw - 130, 1040);
   const byW = (availW - gap * (per - 1)) / per;
-  const byH = (vh - 360) * 9 / 16;
+  const byH = (vh - 400) * 9 / 16;
   const width = Math.max(200, Math.floor(Math.min(byW, byH, 340)));
   const height = Math.floor(width * 16 / 9);
   const visible = g.slides.slice(at, at + per);

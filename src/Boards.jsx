@@ -1202,21 +1202,29 @@ export default function Boards({ data, onSave, team = [], viewer = { name: "", e
     if (!viewer.owner || !boards || !boards["lavalle-sisters"] || boards[ANALYTICS_BOARD_KEY]) return;
     commit({ ...boards, [ANALYTICS_BOARD_KEY]: ANALYTICS_BOARD });
   }, [boards, viewer.owner]); // eslint-disable-line
-  // Seeded Analytics cards gain an "Example:" line under their takeaway. Only
-  // ever ADDS that one line to a seeded card that has none; her edits stay.
+  // Seeded Analytics cards gain their "She wrote:" and "Example:" lines under
+  // the takeaway. Only ever ADDS a line a seeded card lacks; her edits stay.
   useEffect(() => {
     const ab = boards && boards[ANALYTICS_BOARD_KEY];
     if (!viewer.owner || !ab || !Array.isArray(ab.cards)) return;
-    const seedEx = {};
-    ANALYTICS_BOARD.cards.forEach((sc) => { const l = (sc.desc || "").split("\n").find((x) => /^Example:/.test(x)); if (l) seedEx[sc.id] = l; });
-    const need = ab.cards.filter((cd) => seedEx[cd.id] && !cd._deleted && !/^Example:/m.test(cd.desc || ""));
+    const PRE = ["She wrote:", "Example:"];
+    const seedLines = {};
+    ANALYTICS_BOARD.cards.forEach((sc) => { seedLines[sc.id] = PRE.map((pf) => (sc.desc || "").split("\n").find((x) => x.startsWith(pf)) || null); });
+    const missing = (cd) => (seedLines[cd.id] || []).filter((l, k) => l && !(cd.desc || "").split("\n").some((x) => x.startsWith(PRE[k])));
+    const need = ab.cards.filter((cd) => !cd._deleted && missing(cd).length);
     if (!need.length) return;
     const ids = new Set(need.map((cd) => cd.id));
     commit({ ...boards, [ANALYTICS_BOARD_KEY]: { ...ab, cards: ab.cards.map((cd) => {
       if (!ids.has(cd.id)) return cd;
       const lines = (cd.desc || "").split("\n");
-      const at = lines.findIndex((x) => /^Takeaway:/i.test(x));
-      lines.splice(at >= 0 ? at + 1 : 0, 0, seedEx[cd.id]);
+      const add = missing(cd);
+      // "She wrote" sits right under the takeaway, the example after it.
+      add.forEach((l) => {
+        const tk = lines.findIndex((x) => /^Takeaway:/i.test(x));
+        const sw = lines.findIndex((x) => x.startsWith("She wrote:"));
+        const at = l.startsWith("Example:") && sw >= 0 ? sw + 1 : (tk >= 0 ? tk + 1 : 0);
+        lines.splice(at, 0, l);
+      });
       return { ...cd, desc: lines.join("\n") };
     }) } });
   }, [boards, viewer.owner]); // eslint-disable-line
