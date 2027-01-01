@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import ContentBrain from "./ContentBrain.jsx";
 import PRHub from "./PRHub.jsx";
 import FoldLedger from "./FoldLedger.jsx";
-import AnalyticsSlideshow from "./AnalyticsSlideshow.jsx";
+import AnalyticsSlideshow, { withTaste, withNote } from "./AnalyticsSlideshow.jsx";
 import { ANALYTICS_BOARD_KEY, ANALYTICS_BOARD } from "./analyticsSeed.js";
 import { UGC_DM_SCRIPT, UGC_EMAIL_SUBJECT, UGC_EMAIL_BODY, UGC_BRIEF_PDF, UGC_EMAIL_FROM, composeOutreachEmail } from "./ugcOutreach.js";
 import { useVoice, ttsSupported, srSupported, cardSpeech, matchList, isStopCommand, isNextCommand } from "./voice.js";
@@ -2494,7 +2494,7 @@ export default function Boards({ data, onSave, team = [], viewer = { name: "", e
           onComment={(text) => addComment(editCard.boardKey, editCard.cardId, text)}
         />
       )}
-      {slideshow && board && <AnalyticsSlideshow board={board} onClose={() => setSlideshow(false)} />}
+      {slideshow && board && <AnalyticsSlideshow board={board} onClose={() => setSlideshow(false)} onRate={(cardId, v) => { if (!boards[open]) return; patchBoard(open, { cards: boards[open].cards.map((x) => (x.id === cardId ? { ...x, labels: withTaste(x.labels, v) } : x)) }); }} onNote={(cardId, text) => { if (!boards[open]) return; patchBoard(open, { cards: boards[open].cards.map((x) => (x.id === cardId ? { ...x, desc: withNote(x.desc, text) } : x)) }); }} />}
       {lookbook && board && <LookbookView board={/marketing pr/i.test((board.name || "")) && boards["the-fold"] ? boards["the-fold"] : board} shoots={shoots} onClose={() => setLookbook(false)} />}
     </div>
   );

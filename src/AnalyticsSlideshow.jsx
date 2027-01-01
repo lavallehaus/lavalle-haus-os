@@ -16,6 +16,24 @@ const tiktokIdOf = (u) => ((u || "").match(/tiktok\.com\/.*\/video\/(\d{8,})/) |
 // A Drive FILE link only: a folder link is somewhere to go, not a video to play.
 const driveIdOf = (u) => (/drive\.google\.com|docs\.google\.com/.test(u || "") && !/\/folders\//.test(u || "") ? ((u || "").match(/[-\w]{25,}/) || [])[0] : null) || null;
 
+// Her verdict on a video lives on the card as a label, so it shows on the
+// board too and Claude can read it when cutting: heart = replicate this,
+// cross = not her taste. One or the other, or neither.
+export const TASTE_LIKE = { n: "♥ Replicate", c: "#F3E6E3" };
+export const TASTE_NO = { n: "✕ Not my taste", c: "#E0E0DD" };
+const isTaste = (l) => l && (l.n === TASTE_LIKE.n || l.n === TASTE_NO.n);
+export const tasteOf = (card) => { const l = ((card && card.labels) || []).find(isTaste); return !l ? null : l.n === TASTE_LIKE.n ? "like" : "no"; };
+export const withTaste = (labels, v) => [...(labels || []).filter((l) => !isTaste(l)), ...(v === "like" ? [TASTE_LIKE] : v === "no" ? [TASTE_NO] : [])];
+
+// Her one-line reason sits on the card as a "Her note:" line at the end of
+// the description, so it reads on the board and in the slideshow alike.
+export const withNote = (desc, text) => {
+  const lines = (desc || "").split("\n").filter((x) => !/^Her note:/i.test(x.trim()));
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  const t = (text || "").replace(/\s+/g, " ").trim();
+  return t ? [...lines, "", "Her note: " + t].join("\n") : lines.join("\n");
+};
+
 export const analyticsSlideOf = (card) => {
   if (!card || card._deleted) return null;
   const urls = [card.assetUrl, ...((card.links || []).map((l) => l && l.u))].filter(Boolean);
@@ -25,7 +43,10 @@ export const analyticsSlideOf = (card) => {
     else if (!drive && driveIdOf(u)) { drive = driveIdOf(u); }
   }
   if (!tiktok && !drive) return null;
-  const lines = (card.desc || "").split("\n").map((s) => s.trim()).filter(Boolean);
+  const all = (card.desc || "").split("\n").map((s) => s.trim()).filter(Boolean);
+  const nl = all.find((s) => /^her note\s*:/i.test(s));
+  const note = nl ? nl.replace(/^her note\s*:\s*/i, "") : "";
+  const lines = all.filter((s) => !/^her note\s*:/i.test(s));
   const tk = lines.find((s) => /^takeaway\s*:/i.test(s));
   const takeaway = tk ? tk.replace(/^takeaway\s*:\s*/i, "") : (lines[0] || "");
   const sl = lines.find((s) => /^(she|he|they) (wrote|said)\s*:/i.test(s));
@@ -35,12 +56,15 @@ export const analyticsSlideOf = (card) => {
   const example = exl ? exl.replace(/^example\s*:\s*/i, "") : "";
   const stats = lines.find((s) => /views|saves/i.test(s) && !/^(takeaway|example|she |he |they )/i.test(s)) || "";
   const transcript = lines.find((s) => /^transcript\s*:/i.test(s));
-  return { id: card.id, name: card.name || "", tiktok, drive, link, takeaway, said, saidLabel, example, stats, transcript: transcript ? transcript.replace(/^transcript\s*:\s*/i, "") : "" };
+  return { id: card.id, taste: tasteOf(card), note, name: card.name || "", tiktok, drive, link, takeaway, said, saidLabel, example, stats, transcript: transcript ? transcript.replace(/^transcript\s*:\s*/i, "") : "" };
 };
 
 const arrow = (side) => ({ position: "absolute", [side]: 14, top: "42%", transform: "translateY(-50%)", zIndex: 3, background: "transparent", border: "none", color: "#FFFFFF", fontSize: 44, lineHeight: 1, cursor: "pointer", padding: "10px 12px", opacity: 0.9 });
 
-function Slide({ s, width, height }) {
+function Slide({ s, width, height, onRate, onNote }) {
+  const [draft, setDraft] = useState(s.note || "");
+  useEffect(() => { setDraft(s.note || ""); }, [s.note]);
+  const saveNote = () => { if (onNote && draft.trim() !== (s.note || "")) onNote(s.id, draft); };
   const [shown, setShown] = useState(false);
   const [open, setOpen] = useState(true);
   useEffect(() => { const t = setTimeout(() => setShown(true), 260); return () => clearTimeout(t); }, []);
@@ -58,6 +82,19 @@ function Slide({ s, width, height }) {
         <button onClick={() => setOpen((v) => !v)} style={{ background: "transparent", border: "1px solid rgba(237,233,226,0.35)", borderRadius: 14, color: ivory, fontFamily: sans, fontSize: 9, letterSpacing: 1.6, textTransform: "uppercase", padding: "5px 10px", cursor: "pointer" }}>{open ? "Hide" : "Takeaway"}</button>
         {s.link && <a href={s.link} target="_blank" rel="noreferrer" style={{ background: ivory, border: "1px solid " + ivory, borderRadius: 14, color: "#1a1a1a", fontFamily: sans, fontSize: 9, letterSpacing: 1.6, textTransform: "uppercase", padding: "5px 10px", textDecoration: "none", whiteSpace: "nowrap" }}>Open ↗</a>}
       </div>
+      {onRate && (
+        <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
+          <button onClick={() => onRate(s.id, s.taste === "like" ? null : "like")} aria-pressed={s.taste === "like"} title="Replicate this when you edit"
+            style={{ flex: 1, background: s.taste === "like" ? "#F3E6E3" : "transparent", border: "1px solid " + (s.taste === "like" ? "#F3E6E3" : "rgba(237,233,226,0.35)"), borderRadius: 14, color: s.taste === "like" ? "#7a3b3b" : ivory, fontFamily: sans, fontSize: 11, letterSpacing: 0.6, padding: "7px 8px", cursor: "pointer" }}>{s.taste === "like" ? "♥" : "♡"} Replicate</button>
+          <button onClick={() => onRate(s.id, s.taste === "no" ? null : "no")} aria-pressed={s.taste === "no"} title="Not my taste, do not copy this"
+            style={{ flex: 1, background: s.taste === "no" ? "#E0E0DD" : "transparent", border: "1px solid " + (s.taste === "no" ? "#E0E0DD" : "rgba(237,233,226,0.35)"), borderRadius: 14, color: s.taste === "no" ? "#1a1a1a" : ivory, fontFamily: sans, fontSize: 11, letterSpacing: 0.6, padding: "7px 8px", cursor: "pointer" }}>✕ Not my taste</button>
+        </div>
+      )}
+      {onNote && s.taste && (
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={saveNote} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } e.stopPropagation(); }} maxLength={160}
+          placeholder={s.taste === "no" ? "Why not? One line for Claude" : "What do you like about it? One line"}
+          style={{ marginTop: 8, width: "100%", boxSizing: "border-box", background: "rgba(255,255,255,0.08)", border: "1px solid rgba(237,233,226,0.3)", borderRadius: 10, color: "#FFFFFF", fontFamily: sans, fontSize: 12.5, padding: "8px 10px", outline: "none" }} />
+      )}
       <div style={{ marginTop: 8, background: "#F7F4EF", borderRadius: 12, padding: open ? "11px 13px" : "0 13px", maxHeight: open && shown ? 460 : 0, opacity: open && shown ? 1 : 0, transform: open && shown ? "translateY(0)" : "translateY(10px)", overflow: "hidden", transition: "max-height .35s ease, opacity .35s ease, transform .35s ease, padding .35s ease" }}>
         <div style={{ fontFamily: sans, fontSize: 8.5, letterSpacing: 2, textTransform: "uppercase", color: "#8F8676", marginBottom: 4 }}>Takeaway</div>
         <div style={{ fontFamily: sans, fontSize: 13.5, lineHeight: 1.4, color: "#1a1a1a" }}>{s.takeaway || "No takeaway written yet."}</div>
@@ -76,7 +113,7 @@ function Slide({ s, width, height }) {
   );
 }
 
-export default function AnalyticsSlideshow({ board, onClose }) {
+export default function AnalyticsSlideshow({ board, onClose, onRate, onNote }) {
   const groups = (board.lists || []).map((l) => ({
     key: l.id, label: l.name,
     slides: (board.cards || []).filter((cd) => cd.listId === l.id).map(analyticsSlideOf).filter(Boolean),
@@ -113,7 +150,7 @@ export default function AnalyticsSlideshow({ board, onClose }) {
         <div style={{ fontFamily: sans, fontSize: 11, letterSpacing: 2.5, textTransform: "uppercase", color: ivory, whiteSpace: "nowrap" }}>{board.name} · Slideshow</div>
         <div style={{ flex: 1, display: "flex", gap: 6, overflowX: "auto", justifyContent: "center", WebkitOverflowScrolling: "touch" }}>
           {groups.map((gg, i) => (
-            <button key={gg.key} onClick={() => setGi(i)} style={{ flexShrink: 0, background: i === gi ? ivory : "transparent", color: i === gi ? "#1a1a1a" : "rgba(237,233,226,0.6)", border: `1px solid ${i === gi ? ivory : "rgba(237,233,226,0.25)"}`, borderRadius: 2, padding: "5px 14px", fontFamily: sans, fontSize: 10, letterSpacing: 1.5, textTransform: "uppercase", cursor: "pointer" }}>{gg.label} · {gg.slides.length}</button>
+            <button key={gg.key} onClick={() => setGi(i)} style={{ flexShrink: 0, background: i === gi ? ivory : "transparent", color: i === gi ? "#1a1a1a" : "rgba(237,233,226,0.6)", border: `1px solid ${i === gi ? ivory : "rgba(237,233,226,0.25)"}`, borderRadius: 2, padding: "5px 14px", fontFamily: sans, fontSize: 10, letterSpacing: 1.5, textTransform: "uppercase", cursor: "pointer" }}>{gg.label} · {gg.slides.length}{gg.slides.some((x) => x.taste === "like") ? " · ♥ " + gg.slides.filter((x) => x.taste === "like").length : ""}</button>
           ))}
         </div>
         <button onClick={onClose} style={{ background: "transparent", border: "1px solid rgba(237,233,226,0.4)", borderRadius: 6, color: ivory, width: 32, height: 32, fontSize: 16, cursor: "pointer" }}>×</button>
@@ -125,7 +162,7 @@ export default function AnalyticsSlideshow({ board, onClose }) {
           <>
             {at > 0 && <button onClick={() => go(-1)} style={arrow("left")} aria-label="Previous">‹</button>}
             <div style={{ display: "flex", gap, alignItems: "flex-start" }}>
-              {visible.map((s) => <Slide key={s.id} s={s} width={width} height={height} />)}
+              {visible.map((s) => <Slide key={s.id} s={s} width={width} height={height} onRate={onRate} onNote={onNote} />)}
             </div>
             {at < maxAt && <button onClick={() => go(1)} style={arrow("right")} aria-label="Next">›</button>}
           </>
