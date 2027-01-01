@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 
 // Analytics board — a full-screen slideshow of the videos being studied.
-// Three tall cards across (one on a phone), arrows either side, and under each
-// video its one-line takeaway popping up once the card is on screen.
+// One tall video at a time, arrows either side, and beside it (under it on a
+// phone) its takeaway popping up once the slide is on screen.
 //
 // A card becomes a slide when it carries a video:
 //   · a TikTok link  → played in TikTok's own embed player (nothing is copied)
@@ -59,9 +59,9 @@ export const analyticsSlideOf = (card) => {
   return { id: card.id, taste: tasteOf(card), note, name: card.name || "", tiktok, drive, link, takeaway, said, saidLabel, example, stats, transcript: transcript ? transcript.replace(/^transcript\s*:\s*/i, "") : "" };
 };
 
-const arrow = (side) => ({ position: "absolute", [side]: 14, top: "42%", transform: "translateY(-50%)", zIndex: 3, background: "transparent", border: "none", color: "#FFFFFF", fontSize: 44, lineHeight: 1, cursor: "pointer", padding: "10px 12px", opacity: 0.9 });
+const arrow = (side) => ({ position: "absolute", [side]: "max(14px, calc(50% - 470px))", top: "42%", transform: "translateY(-50%)", zIndex: 3, background: "transparent", border: "none", color: "#FFFFFF", fontSize: 44, lineHeight: 1, cursor: "pointer", padding: "10px 12px", opacity: 0.9 });
 
-function Slide({ s, width, height, onRate, onNote, onDone }) {
+function Slide({ s, width, height, side, onRate, onNote, onDone }) {
   const [draft, setDraft] = useState(s.note || "");
   useEffect(() => { setDraft(s.note || ""); }, [s.note]);
   const saveNote = () => { if (onNote && draft.trim() !== (s.note || "")) onNote(s.id, draft); };
@@ -74,15 +74,16 @@ function Slide({ s, width, height, onRate, onNote, onDone }) {
   const [open, setOpen] = useState(true);
   useEffect(() => { const t = setTimeout(() => setShown(true), 260); return () => clearTimeout(t); }, []);
   return (
-    <div style={{ width, flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "stretch" }}>
-      <div style={{ width, height, borderRadius: 22, overflow: "hidden", background: "#1c1b19", position: "relative" }}>
+    <div style={{ flexShrink: 0, display: "flex", flexDirection: side ? "row" : "column", alignItems: side ? "flex-start" : "stretch", gap: side ? 28 : 0, width: side ? undefined : width }}>
+      <div style={{ width, height, flexShrink: 0, borderRadius: 22, overflow: "hidden", background: "#1c1b19", position: "relative" }}>
         {s.tiktok ? (
           <iframe title={s.name} src={"https://www.tiktok.com/embed/v2/" + s.tiktok} allow="encrypted-media; fullscreen" style={{ width: "100%", height: "100%", border: 0, display: "block", background: "#1c1b19" }} />
         ) : (
           <video src={"/api/data?op=drive_video&id=" + s.drive} controls playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block", background: "#000" }} />
         )}
       </div>
-      <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 8, minHeight: 28 }}>
+      <div style={{ width: side ? 340 : "100%", minWidth: 0 }}>
+      <div style={{ marginTop: side ? 0 : 10, display: "flex", alignItems: "center", gap: 8, minHeight: 28 }}>
         <div style={{ flex: 1, minWidth: 0, fontFamily: sans, fontSize: 12, letterSpacing: 0.6, color: ivory, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.name}</div>
         <button onClick={() => setOpen((v) => !v)} style={{ background: "transparent", border: "1px solid rgba(237,233,226,0.35)", borderRadius: 14, color: ivory, fontFamily: sans, fontSize: 9, letterSpacing: 1.6, textTransform: "uppercase", padding: "5px 10px", cursor: "pointer" }}>{open ? "Hide" : "Takeaway"}</button>
         {s.link && <a href={s.link} target="_blank" rel="noreferrer" style={{ background: ivory, border: "1px solid " + ivory, borderRadius: 14, color: "#1a1a1a", fontFamily: sans, fontSize: 9, letterSpacing: 1.6, textTransform: "uppercase", padding: "5px 10px", textDecoration: "none", whiteSpace: "nowrap" }}>Open ↗</a>}
@@ -114,6 +115,7 @@ function Slide({ s, width, height, onRate, onNote, onDone }) {
         {s.stats && <div style={{ fontFamily: sans, fontSize: 10.5, color: "#71716C", marginTop: 6 }}>{s.stats}</div>}
         {s.transcript && <div style={{ fontFamily: "Georgia, serif", fontStyle: "italic", fontSize: 11.5, lineHeight: 1.4, color: "#55524c", marginTop: 6 }}>“{s.transcript}”</div>}
       </div>
+      </div>
     </div>
   );
 }
@@ -130,7 +132,10 @@ export default function AnalyticsSlideshow({ board, onClose, onRate, onNote }) {
   const touchX = useRef(null);
   useEffect(() => { const r = () => { setVw(window.innerWidth); setVh(window.innerHeight); }; window.addEventListener("resize", r); return () => window.removeEventListener("resize", r); }, []);
   const g = groups[gi] || { label: "", slides: [] };
-  const per = vw < 640 ? 1 : vw < 980 ? 2 : 3;
+  // One video at a time (her preference: three across was overwhelming). On a
+  // wide screen the takeaway sits beside the video; on a phone, under it.
+  const per = 1;
+  const side = vw >= 900;
   const n = g.slides.length;
   const maxAt = Math.max(0, n - per);
   const go = (d) => setAt((p) => Math.min(maxAt, Math.max(0, p + d)));
@@ -151,10 +156,10 @@ export default function AnalyticsSlideshow({ board, onClose, onRate, onNote }) {
   }); // eslint-disable-line
   // Card size: 9:16, as tall as the screen allows once the takeaway has room.
   const gap = 14;
-  const availW = Math.min(vw - 130, 1040);
-  const byW = (availW - gap * (per - 1)) / per;
-  const byH = (vh - 400) * 9 / 16;
-  const width = Math.max(200, Math.floor(Math.min(byW, byH, 340)));
+  // 325px cap: TikTok's embed player stops growing there and would float in a white box.
+  const width = side
+    ? Math.max(220, Math.floor(Math.min((vh - 150) * 9 / 16, 325, vw - 340 - 28 - 150)))
+    : Math.max(200, Math.floor(Math.min(vw - 90, (vh - 400) * 9 / 16, 325)));
   const height = Math.floor(width * 16 / 9);
   const visible = g.slides.slice(at, at + per);
   return (
@@ -175,7 +180,7 @@ export default function AnalyticsSlideshow({ board, onClose, onRate, onNote }) {
           <>
             {at > 0 && <button onClick={() => go(-1)} style={arrow("left")} aria-label="Previous">‹</button>}
             <div style={{ display: "flex", gap, alignItems: "flex-start" }}>
-              {visible.map((s) => <Slide key={s.id} s={s} width={width} height={height} onRate={onRate} onNote={onNote} onDone={done} />)}
+              {visible.map((s) => <Slide key={s.id} s={s} width={width} height={height} side={side} onRate={onRate} onNote={onNote} onDone={done} />)}
             </div>
             {at < maxAt && <button onClick={() => go(1)} style={arrow("right")} aria-label="Next">›</button>}
           </>
