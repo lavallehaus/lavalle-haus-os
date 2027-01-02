@@ -2279,6 +2279,34 @@ export default function Boards({ data, onSave, team = [], viewer = { name: "", e
                               </button>
                             )}
                           </div>
+                          {/* Synopsis cards (her ask Jan 1 2027): a card whose notes open with a
+                              "Synopsis" line gets a real play button, and a link written as
+                              ?board=<key> opens that board in place instead of a new tab. */}
+                          {(() => {
+                            const jump = (card.links || []).map((L) => { const m = /[?&]board=([\w:-]+)/.exec(String((L && L.u) || "")); return m && boards && boards[m[1]] && canSee(boards[m[1]]) ? { key: m[1], n: (L && L.n) || boards[m[1]].name } : null; }).filter(Boolean);
+                            const syn = ttsSupported() && /^\s*synopsis\b/im.test(card.desc || "");
+                            if (!jump.length && !syn) return null;
+                            const mine = voice.nowReading === card.name;
+                            const pill = { fontFamily: sans, fontSize: 10, letterSpacing: 1, textTransform: "uppercase", borderRadius: 14, padding: "5px 11px", cursor: "pointer", border: `1px solid ${c.ink}` };
+                            return (
+                              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8, paddingLeft: 24 }}>
+                                {syn && (
+                                  <button onClick={(e) => { e.stopPropagation(); if (mine && voice.speaking) voice.pause(); else if (mine && voice.paused) voice.play(); else voice.speak(cardSpeech(card), card.name); }}
+                                    title="Hear the synopsis read aloud"
+                                    style={{ ...pill, background: c.ink, color: c.bg }}>
+                                    {mine && voice.speaking ? "❚❚ Pause" : mine && voice.paused ? "▶ Resume" : "▶ Play synopsis"}
+                                  </button>
+                                )}
+                                {jump.map((j) => (
+                                  <button key={j.key} onClick={(e) => { e.stopPropagation(); openBoard(j.key); }}
+                                    title={"Open the " + j.n}
+                                    style={{ ...pill, background: "transparent", color: c.ink }}>
+                                    ↗ {j.n}
+                                  </button>
+                                ))}
+                              </div>
+                            );
+                          })()}
                           {((card.labels && card.labels.length > 0) || card.due || (card.members && card.members.length > 0) || (card.comments && card.comments.filter((x) => !x.sys).length > 0) || card.assetUrl || card.exampleUrl || firstVideoUrl(card.desc) || (card.checklist && card.checklist.length > 0) || (Array.isArray(card.cliff) && card.cliff.length > 0)) && (
                             <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center", marginTop: 6, paddingLeft: 24 }}>
                               {Array.isArray(card.cliff) && card.cliff.length > 0 && (

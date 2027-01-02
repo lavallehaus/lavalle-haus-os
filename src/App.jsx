@@ -35,6 +35,21 @@ import CommsHub from "./CommsHub.jsx";
 import TeamMeetings from "./TeamMeetings.jsx";
 import { buildBrainModel, BUBBLE_TAB } from "./businessBrain.js";
 
+// Deep link (her ask Jan 1 2027): <app>/?board=<key> opens that board. Runs
+// before any component reads its saved tab, then drops the parameter.
+try {
+  const _qs = new URLSearchParams(window.location.search);
+  const _bk = _qs.get("board");
+  if (_bk && /^[\w:-]{1,60}$/.test(_bk)) {
+    localStorage.setItem("lh_boards_open", _bk);
+    localStorage.setItem("lh_tab", "content");
+    localStorage.setItem("lh_seg_content", "boards");
+    _qs.delete("board");
+    const _rest = _qs.toString();
+    window.history.replaceState(null, "", window.location.pathname + (_rest ? "?" + _rest : ""));
+  }
+} catch {}
+
 // ── APP LOCK: every /api call carries the session token; any 401 locks the UI ─
 const _nativeFetch = window.fetch.bind(window);
 window.fetch = async (url, opts = {}) => {
