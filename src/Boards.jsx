@@ -1528,7 +1528,7 @@ export default function Boards({ data, onSave, team = [], viewer = { name: "", e
     // "Posted". The server does the work and refuses unless Drive took a copy.
     if (nowDone) {
       const lst = (boards[bk].lists || []).find((l) => l.id === card.listId);
-      if (lst && /^schedule\s*\d+\s*[-\u2013]\s*\d+$/i.test(String(lst.name || ""))) {
+      if (lst && /^(?:schedule|grid)\b.*\d+\s*[-\u2013]\s*\d+/i.test(String(lst.name || ""))) {
         const rest = boards[bk].cards.filter((x) => x.listId === card.listId && x.id !== cardId && !x._deleted);
         if (rest.length && rest.every((x) => x.done)) {
           setTimeout(() => {

@@ -858,9 +858,17 @@ async function archiveCompletedGrid(bd, list) {
 
     // the grid mockup itself — the Grid card whose name carries the same range
     let img = null;
+    // Which Grid card carries this column's mockup. Columns are now named
+    // "Grid 2 · Posts 1-21", and EVERY grid card's name contains "1-21", so a
+    // plain range match would hand grid 2 the grid 3 image. Match the grid
+    // number first; the range match is only the fallback for the older
+    // "Schedule N-M" columns, which have no grid number to match on.
+    const gn = String(list.name).match(/^grid\s*(\d+)/i);
     const m = String(list.name).match(/(\d+)\s*[-\u2013]\s*(\d+)/);
-    if (m) {
-      const gc = (bd.cards || []).find((c) => c && !c._deleted && c.listId !== list.id && new RegExp(m[1] + "\\s*[-\u2013]\\s*" + m[2]).test(String(c.name || "")));
+    if (gn || m) {
+      const others = (bd.cards || []).filter((c) => c && !c._deleted && c.listId !== list.id);
+      const gc = (gn && others.find((c) => new RegExp("^grid\\s*" + gn[1] + "\\b", "i").test(String(c.name || ""))))
+        || (m && others.find((c) => new RegExp(m[1] + "\\s*[-\u2013]\\s*" + m[2]).test(String(c.name || ""))));
       const gid = gc && driveIdFrom(gc.cover || gc.coverUrl || "");
       if (gid) {
         try {
@@ -3126,7 +3134,7 @@ export default async function handler(req, res) {
     if (touchedDoneBP.size) {
       for (const lid of touchedDoneBP) {
         const L = (bdBP.lists || []).find((x) => x.id === lid);
-        if (!L || !/^schedule\s*\d+\s*[-\u2013]\s*\d+$/i.test(String(L.name || ""))) continue;
+        if (!L || !/^(?:schedule|grid)\b.*\d+\s*[-\u2013]\s*\d+/i.test(String(L.name || ""))) continue;
         const r = await archiveCompletedGrid(bdBP, L);
         if (r) { archivedBP = r; break; }
       }
